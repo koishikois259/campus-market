@@ -40,12 +40,21 @@ GRANT ALL PRIVILEGES ON campus_market.* TO 'campus_market_app'@'127.0.0.1';
 mvn package
 ```
 
-构建成功后，在同一个 PowerShell 窗口设置数据库密码并启动：
+构建成功后，在本目录的新 PowerShell 窗口设置连接参数并启动。若已自定义应用账号或数据库地址，把前两项改成实际值：
 
 ```powershell
-$env:CAMPUS_MARKET_DB_PASSWORD = Read-Host -MaskInput "MySQL 应用账号密码"
-java -jar target/campus-market-0.1.0-SNAPSHOT.jar
+$env:CAMPUS_MARKET_DB_USER = 'campus_market_app'
+$env:CAMPUS_MARKET_DB_URL = 'jdbc:mysql://127.0.0.1:3306/campus_market'
+$env:CAMPUS_MARKET_DB_PASSWORD = [System.Net.NetworkCredential]::new(
+    '', (Read-Host 'MySQL 应用账号密码' -AsSecureString)).Password
+try {
+    java -jar target/campus-market-0.1.0-SNAPSHOT.jar
+} finally {
+    Remove-Item Env:CAMPUS_MARKET_DB_PASSWORD -ErrorAction SilentlyContinue
+}
 ```
+
+如果 IntelliJ 报 `Access denied`（MySQL 1045），先用 MySQL 客户端连接相同地址、端口和账号，手动验证密码。客户端能登录时，再用上面的方式启动 JAR；如果 JAR 能启动，回到 IntelliJ 核对当前运行配置的三个变量。切换启动方式前，先停止上一份应用，避免占用同一个 HTTP 端口。
 
 ### 验证状态接口
 
