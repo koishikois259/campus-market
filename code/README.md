@@ -14,6 +14,10 @@
 
 ## 构建和运行
 
+如果只想验证应用能启动，可在 IntelliJ IDEA 中打开 `pom.xml` 并加载为 Maven 项目。确认项目 SDK 为 17，然后打开 `CampusMarketApplication.java`，点击 `main` 方法旁的绿色运行按钮。等控制台出现 `Tomcat started on port 8080`，按下文请求状态接口。
+
+### 打包成 JAR
+
 需要 JDK 17 和 Maven。首次构建需要联网下载依赖。可以用 IntelliJ IDEA 打开本目录的 `pom.xml`，在 Maven 面板运行 `Lifecycle → package`。如果 Maven 已在 PATH 上，也可以在本目录的 PowerShell 中执行：
 
 ```powershell
@@ -25,6 +29,8 @@ mvn package
 ```powershell
 java -jar target/campus-market-0.1.0-SNAPSHOT.jar
 ```
+
+### 验证状态接口
 
 保持应用运行，在另一个 PowerShell 窗口执行：
 
