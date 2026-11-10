@@ -1,6 +1,6 @@
 # 校园集市 Java 工程
 
-这是实验三的实现工程。当前已有应用入口、状态接口、数据库初始化、邮箱验证规则和接入 MySQL 发送历史的验证码发放准备逻辑。
+这是实验三的实现工程。当前已有应用入口、状态接口、数据库迁移，以及可用测试发送器验证的学校邮箱验证码流程。
 
 ## 工程文档
 
@@ -27,13 +27,13 @@ CREATE USER 'campus_market_app'@'127.0.0.1' IDENTIFIED BY '替换为你的密码
 GRANT ALL PRIVILEGES ON campus_market.* TO 'campus_market_app'@'127.0.0.1';
 ```
 
-已建好数据库和账号时不需要重复创建。应用账号的权限只授予本项目数据库。密码通过运行环境变量提供，不写入仓库。启动应用后，Flyway 会在 `flyway_schema_history` 中记录已执行的迁移：[V1](src/main/resources/db/migration/V1__create_market_user.sql) 创建 `market_user`，[V2](src/main/resources/db/migration/V2__create_email_verification_history.sql) 创建 `email_verification_history`。以后修改表结构时增加新版本，保留已经执行过的迁移。
+已建好数据库和账号时不需要重复创建。应用账号的权限只授予本项目数据库。密码通过运行环境变量提供，不写入仓库。启动应用后，Flyway 会在 `flyway_schema_history` 中记录已执行的迁移：[V1](src/main/resources/db/migration/V1__create_market_user.sql) 创建用户表，[V2](src/main/resources/db/migration/V2__create_email_verification_history.sql) 创建发送历史表，[V3](src/main/resources/db/migration/V3__store_email_verification_challenge.sql) 在历史表上增加验证码校验状态。以后修改表结构时增加新版本，保留已经执行过的迁移。
 
 ### 在 IntelliJ 运行
 
 打开 `pom.xml` 并加载为 Maven 项目，刷新 Maven 依赖，确认项目 SDK 为 17。在 `CampusMarketApplication` 的运行配置里设置环境变量 `CAMPUS_MARKET_DB_PASSWORD`，然后运行 `main`。数据库地址和账号默认是 `jdbc:mysql://127.0.0.1:3306/campus_market`、`campus_market_app`。如果你的端口或账号不同，可同时设置 `CAMPUS_MARKET_DB_URL` 和 `CAMPUS_MARKET_DB_USER`。运行配置不要保存为共享项目文件。
 
-启用学校邮箱发码逻辑时，在同一运行配置的「环境变量」中添加 `CAMPUS_MARKET_SCHOOL_EMAIL_DOMAINS`。值填邮箱地址 `@` 后面的域名；有多个时用英文逗号分隔，例如 `students.example.edu,staff.example.edu`（示例域名）。不设置时 Spring 不创建发码对象。当前只有发码准备逻辑，可以运行用户模块的测试验证，尚无发码接口或实际邮件发送。
+学校邮箱域名通过运行配置的 `CAMPUS_MARKET_SCHOOL_EMAIL_DOMAINS` 提供。值填邮箱地址 `@` 后面的域名；有多个时用英文逗号分隔，例如 `students.example.edu,staff.example.edu`（示例域名）。本阶段用集成测试提供示例域名、测试密钥和发送器，日常运行无需填写测试配置。发码和校验尚未开放 HTTP 接口。
 
 ### 打包成 JAR
 
@@ -71,8 +71,10 @@ Invoke-RestMethod http://127.0.0.1:8080/api/status
 
 ### 验证迁移和持久性
 
-启动成功后，在 MySQL 中执行 `SHOW TABLES FROM campus_market;`，应看到 `market_user`、`email_verification_history` 和 `flyway_schema_history`。验证码发送历史表只保存邮箱与最近发送时间；实际发邮件接入之前，正常运行时该表不会新增记录。
+启动成功后，在 MySQL 中执行 `SHOW TABLES FROM campus_market;`，应看到 `market_user`、`email_verification_history` 和 `flyway_schema_history`。发送历史表保存每个邮箱最近一次的发送时间、带密钥的校验值、错误次数和是否已使用。集成测试只写测试库。
 
-当前 Flyway 在 MySQL 9.7 上会输出版本兼容性提醒。项目已在临时 MySQL 9.7.2 上实测通过 V1、V2 迁移；后续添加迁移时继续在测试库验证。
+当前 Flyway 在 MySQL 9.7 上会输出版本兼容性提醒。请在独立测试库验证新迁移。
 
-要运行数据库集成测试，另建本机 MySQL 数据库 `campus_market_test`，并为测试账号授权这个库。设置 `CAMPUS_MARKET_TEST_DB_URL`（例如 `jdbc:mysql://127.0.0.1:3306/campus_market_test`）、`CAMPUS_MARKET_TEST_DB_USER` 和 `CAMPUS_MARKET_TEST_DB_PASSWORD` 后执行 `mvn test`。未设置匹配的测试库地址时，数据库测试会跳过。测试使用随机邮箱，检查用户邮箱唯一、应用重启后仍能读到用户和发送历史，以及发码逻辑会根据历史拒绝过早重发。
+要运行数据库集成测试，另建本机 MySQL 数据库 `campus_market_test`，并为测试账号授权这个库。设置 `CAMPUS_MARKET_TEST_DB_URL`（例如 `jdbc:mysql://127.0.0.1:3306/campus_market_test`）、`CAMPUS_MARKET_TEST_DB_USER` 和 `CAMPUS_MARKET_TEST_DB_PASSWORD` 后执行 `mvn test`。未设置匹配的测试库地址时，数据库测试会跳过。
+
+在 IntelliJ 可单独打开 [EmailVerificationFlowTest](src/test/java/cn/campusmarket/persistence/EmailVerificationFlowTest.java)，用类旁的运行按钮执行。上述三个变量需配置在这次 **JUnit** 的运行配置中。测试用发送器在内存里接收验证码，检查重发间隔、过期、输错次数、发送失败和并发请求，不会发出邮件。

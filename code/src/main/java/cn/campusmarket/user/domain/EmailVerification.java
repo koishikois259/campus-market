@@ -15,7 +15,31 @@ public final class EmailVerification {
   private boolean verified;
 
   public EmailVerification(Instant issuedAt) {
+    this(issuedAt, 0, false);
+  }
+
+  private EmailVerification(Instant issuedAt, int failedAttempts, boolean verified) {
     this.issuedAt = Objects.requireNonNull(issuedAt, "Issue time is required");
+    this.failedAttempts = failedAttempts;
+    this.verified = verified;
+  }
+
+  /** Reconstitutes a challenge from its persisted state. */
+  public static EmailVerification restore(Instant issuedAt, int failedAttempts, boolean verified) {
+    if (failedAttempts < 0
+        || failedAttempts > MAX_FAILED_ATTEMPTS
+        || (verified && failedAttempts == MAX_FAILED_ATTEMPTS)) {
+      throw new IllegalArgumentException("Invalid stored email verification state");
+    }
+    return new EmailVerification(issuedAt, failedAttempts, verified);
+  }
+
+  public int failedAttempts() {
+    return failedAttempts;
+  }
+
+  public boolean isVerified() {
+    return verified;
   }
 
   /** Determines whether enough time has passed since this code was sent. */

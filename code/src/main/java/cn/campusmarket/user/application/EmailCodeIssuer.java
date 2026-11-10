@@ -34,8 +34,15 @@ public final class EmailCodeIssuer {
    * The caller must coordinate this operation with recording and sending the new code.
    */
   public PreparedEmailCode prepare(String rawEmail) {
-    String email = emailPolicy.normalizeAndValidate(rawEmail);
-    Optional<Instant> lastSentAt = lookup.findLastSentAt(email);
+    String email = normalizeRecipient(rawEmail);
+    return prepareForRecipient(email, lookup.findLastSentAt(email));
+  }
+
+  String normalizeRecipient(String rawEmail) {
+    return emailPolicy.normalizeAndValidate(rawEmail);
+  }
+
+  PreparedEmailCode prepareForRecipient(String email, Optional<Instant> lastSentAt) {
     Instant now = clock.instant();
     if (lastSentAt.isPresent() && !new EmailVerification(lastSentAt.get()).canResendAt(now)) {
       throw new IllegalStateException("Verification code was sent less than 60 seconds ago");

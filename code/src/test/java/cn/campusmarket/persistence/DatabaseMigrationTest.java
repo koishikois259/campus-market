@@ -8,6 +8,8 @@ import cn.campusmarket.CampusMarketApplication;
 import cn.campusmarket.user.application.EmailCodeIssuer;
 import cn.campusmarket.user.infrastructure.JdbcEmailVerificationHistory;
 import java.time.Instant;
+import java.time.LocalDateTime;
+import java.time.ZoneOffset;
 import java.util.Locale;
 import java.util.Optional;
 import java.util.UUID;
@@ -29,6 +31,10 @@ class DatabaseMigrationTest {
   private static final String DELETE_USER = "DELETE FROM market_user WHERE email = ?";
   private static final String DELETE_VERIFICATION_HISTORY =
       "DELETE FROM email_verification_history WHERE email = ?";
+  private static final String SEED_VERIFICATION_HISTORY =
+      "INSERT INTO email_verification_history (email, last_sent_at_utc) VALUES (?, ?)";
+  private static final String UPDATE_VERIFICATION_HISTORY =
+      "UPDATE email_verification_history SET last_sent_at_utc = ? WHERE email = ?";
 
   @Test
   void migratesDatabaseAndKeepsUserAfterRestart() {
@@ -65,9 +71,8 @@ class DatabaseMigrationTest {
     try (var app = startApplication(databaseUrl)) {
       var history = app.getBean(JdbcEmailVerificationHistory.class);
       assertEquals(Optional.empty(), history.findLastSentAt(email));
-      history.recordSent(email, latestSend.minusSeconds(10));
-      history.recordSent(email, latestSend);
-      history.recordSent(email, latestSend.minusSeconds(5));
+      app.getBean(JdbcTemplate.class).update(
+          SEED_VERIFICATION_HISTORY, email, LocalDateTime.ofInstant(latestSend, ZoneOffset.UTC));
     }
 
     try (var restarted = startApplication(databaseUrl)) {
@@ -78,7 +83,8 @@ class DatabaseMigrationTest {
         assertEquals(email, issuer.prepare(email).email());
         assertEquals(Optional.of(latestSend), history.findLastSentAt(email));
 
-        history.recordSent(email, Instant.now());
+        restarted.getBean(JdbcTemplate.class).update(
+            UPDATE_VERIFICATION_HISTORY, LocalDateTime.now(ZoneOffset.UTC), email);
         String mixedCaseEmail = " " + email.toUpperCase(Locale.ROOT) + " ";
         assertThrows(IllegalStateException.class, () -> issuer.prepare(mixedCaseEmail));
       } finally {
