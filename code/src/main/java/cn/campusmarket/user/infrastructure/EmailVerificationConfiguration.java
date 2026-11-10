@@ -1,11 +1,13 @@
 package cn.campusmarket.user.infrastructure;
 
+import cn.campusmarket.user.application.AccountSignInService;
 import cn.campusmarket.user.application.EmailCodeIssuer;
 import cn.campusmarket.user.application.EmailCodeIssuer.LatestVerificationLookup;
 import cn.campusmarket.user.application.EmailCodeSender;
 import cn.campusmarket.user.application.EmailVerificationService;
 import cn.campusmarket.user.application.EmailVerificationStore;
 import cn.campusmarket.user.application.HmacVerificationCode;
+import cn.campusmarket.user.application.UserAccountStore;
 import cn.campusmarket.user.domain.SchoolEmailPolicy;
 import java.security.SecureRandom;
 import java.time.Clock;
@@ -56,5 +58,12 @@ public class EmailVerificationConfiguration {
       throw new IllegalArgumentException("Email verification key must be Base64");
     }
     return new EmailVerificationService(issuer, store, sender, new HmacVerificationCode(secret), clock);
+  }
+
+  @Bean
+  @ConditionalOnProperty(name = {DOMAINS_PROPERTY, KEY_PROPERTY})
+  AccountSignInService accountSignInService(
+      EmailVerificationService verification, UserAccountStore accounts) {
+    return new AccountSignInService(verification, accounts);
   }
 }

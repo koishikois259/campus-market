@@ -40,13 +40,21 @@ public class EmailVerificationService {
   /** Returns empty when the email has no issued challenge. */
   @Transactional
   public Optional<EmailVerification.Result> verify(String rawEmail, String submittedCode) {
+    return verifyWithinTransaction(rawEmail, submittedCode).result();
+  }
+
+  /** The caller keeps the challenge update and subsequent account write in one transaction. */
+  VerificationAttempt verifyWithinTransaction(String rawEmail, String submittedCode) {
     String email = issuer.normalizeRecipient(rawEmail);
-    return store.findChallengeForUpdate(email).map(challenge -> {
+    var result = store.findChallengeForUpdate(email).map(challenge -> {
       EmailVerification state = challenge.state();
-      var result = state.recordAttempt(
+      var outcome = state.recordAttempt(
           clock.instant(), codes.matches(email, submittedCode, challenge.codeMac()));
       store.saveAttempt(email, state);
-      return result;
+      return outcome;
     });
+    return new VerificationAttempt(email, result);
   }
+
+  record VerificationAttempt(String email, Optional<EmailVerification.Result> result) {}
 }
