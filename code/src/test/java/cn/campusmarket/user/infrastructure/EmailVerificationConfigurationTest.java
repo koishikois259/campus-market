@@ -5,6 +5,7 @@ import static org.junit.jupiter.api.Assertions.assertFalse;
 import static org.junit.jupiter.api.Assertions.assertThrows;
 
 import cn.campusmarket.user.application.EmailCodeIssuer;
+import cn.campusmarket.user.application.EmailCodeIssuer.LatestVerificationLookup;
 import java.util.Map;
 import java.util.Optional;
 import org.junit.jupiter.api.Test;
@@ -24,10 +25,10 @@ class EmailVerificationConfigurationTest {
       EmailCodeIssuer issuer = context.getBean(EmailCodeIssuer.class);
       assertEquals(
           "reader@staff.example.edu",
-          issuer.prepare("Reader@STAFF.EXAMPLE.EDU", email -> Optional.empty()).email());
+          issuer.prepare("Reader@STAFF.EXAMPLE.EDU").email());
       assertEquals(
           "reader@students.example.edu",
-          issuer.prepare("reader@students.example.edu", email -> Optional.empty()).email());
+          issuer.prepare("reader@students.example.edu").email());
     }
   }
 
@@ -55,6 +56,7 @@ class EmailVerificationConfigurationTest {
         new SystemEnvironmentPropertySource(
             StandardEnvironment.SYSTEM_ENVIRONMENT_PROPERTY_SOURCE_NAME, variables));
     context.register(EmailVerificationConfiguration.class);
+    context.registerBean(LatestVerificationLookup.class, () -> email -> Optional.empty());
     return context;
   }
 }

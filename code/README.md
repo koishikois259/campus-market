@@ -1,6 +1,6 @@
 # 校园集市 Java 工程
 
-这是实验三的实现工程。当前已有应用入口、状态接口、数据库初始化、邮箱验证规则和验证码发放准备逻辑，业务功能逐步加入。
+这是实验三的实现工程。当前已有应用入口、状态接口、数据库初始化、邮箱验证规则和接入 MySQL 发送历史的验证码发放准备逻辑。
 
 ## 工程文档
 
@@ -27,7 +27,7 @@ CREATE USER 'campus_market_app'@'127.0.0.1' IDENTIFIED BY '替换为你的密码
 GRANT ALL PRIVILEGES ON campus_market.* TO 'campus_market_app'@'127.0.0.1';
 ```
 
-已建好数据库和账号时不需要重复创建。应用账号的权限只授予本项目数据库。密码通过运行环境变量提供，不写入仓库。启动应用后，Flyway 会自动执行 [V1 迁移](src/main/resources/db/migration/V1__create_market_user.sql)，建好 `market_user` 和迁移记录表 `flyway_schema_history`。以后改表新增 `V2__...`，保留已经执行过的迁移。
+已建好数据库和账号时不需要重复创建。应用账号的权限只授予本项目数据库。密码通过运行环境变量提供，不写入仓库。启动应用后，Flyway 会在 `flyway_schema_history` 中记录已执行的迁移：[V1](src/main/resources/db/migration/V1__create_market_user.sql) 创建 `market_user`，[V2](src/main/resources/db/migration/V2__create_email_verification_history.sql) 创建 `email_verification_history`。以后修改表结构时增加新版本，保留已经执行过的迁移。
 
 ### 在 IntelliJ 运行
 
@@ -71,8 +71,8 @@ Invoke-RestMethod http://127.0.0.1:8080/api/status
 
 ### 验证迁移和持久性
 
-首次启动成功后，在 MySQL 中执行 `SHOW TABLES FROM campus_market;`，应看到 `market_user` 和 `flyway_schema_history`。状态接口只能确认应用在响应请求。
+启动成功后，在 MySQL 中执行 `SHOW TABLES FROM campus_market;`，应看到 `market_user`、`email_verification_history` 和 `flyway_schema_history`。验证码发送历史表只保存邮箱与最近发送时间；实际发邮件接入之前，正常运行时该表不会新增记录。
 
-当前 Flyway 在 MySQL 9.7 上会输出版本兼容性提醒。项目已在本机 MySQL 9.7.2 实测通过 V1 迁移；后续添加迁移时继续在测试库验证。
+当前 Flyway 在 MySQL 9.7 上会输出版本兼容性提醒。项目已在临时 MySQL 9.7.2 上实测通过 V1、V2 迁移；后续添加迁移时继续在测试库验证。
 
-要运行数据库集成测试，另建本机 MySQL 数据库 `campus_market_test`，并为测试账号授权这个库。设置 `CAMPUS_MARKET_TEST_DB_URL`（例如 `jdbc:mysql://127.0.0.1:3306/campus_market_test`）、`CAMPUS_MARKET_TEST_DB_USER` 和 `CAMPUS_MARKET_TEST_DB_PASSWORD` 后执行 `mvn test`。未设置匹配的测试库地址时，此测试会跳过。测试会写入一条随机邮箱记录，检查不同大小写的重复邮箱被拒，并在重启应用上下文后读取原记录。
+要运行数据库集成测试，另建本机 MySQL 数据库 `campus_market_test`，并为测试账号授权这个库。设置 `CAMPUS_MARKET_TEST_DB_URL`（例如 `jdbc:mysql://127.0.0.1:3306/campus_market_test`）、`CAMPUS_MARKET_TEST_DB_USER` 和 `CAMPUS_MARKET_TEST_DB_PASSWORD` 后执行 `mvn test`。未设置匹配的测试库地址时，数据库测试会跳过。测试使用随机邮箱，检查用户邮箱唯一、应用重启后仍能读到用户和发送历史，以及发码逻辑会根据历史拒绝过早重发。

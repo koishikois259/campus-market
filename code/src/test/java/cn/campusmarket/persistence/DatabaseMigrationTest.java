@@ -5,7 +5,11 @@ import static org.junit.jupiter.api.Assertions.assertNotNull;
 import static org.junit.jupiter.api.Assertions.assertThrows;
 
 import cn.campusmarket.CampusMarketApplication;
+import cn.campusmarket.user.application.EmailCodeIssuer;
+import cn.campusmarket.user.infrastructure.JdbcEmailVerificationHistory;
+import java.time.Instant;
 import java.util.Locale;
+import java.util.Optional;
 import java.util.UUID;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.condition.EnabledIfEnvironmentVariable;
@@ -23,6 +27,8 @@ class DatabaseMigrationTest {
       "INSERT INTO market_user (email, email_verified_at) VALUES (?, CURRENT_TIMESTAMP)";
   private static final String FIND_USER_ID = "SELECT id FROM market_user WHERE email = ?";
   private static final String DELETE_USER = "DELETE FROM market_user WHERE email = ?";
+  private static final String DELETE_VERIFICATION_HISTORY =
+      "DELETE FROM email_verification_history WHERE email = ?";
 
   @Test
   void migratesDatabaseAndKeepsUserAfterRestart() {
@@ -50,12 +56,44 @@ class DatabaseMigrationTest {
     }
   }
 
+  @Test
+  void keepsLatestSendAcrossRestartAndUsesItToRejectResend() {
+    String email = UUID.randomUUID() + "@example.edu";
+    String databaseUrl = System.getenv("CAMPUS_MARKET_TEST_DB_URL");
+    Instant latestSend = Instant.parse("2025-01-02T03:04:05.123456Z");
+
+    try (var app = startApplication(databaseUrl)) {
+      var history = app.getBean(JdbcEmailVerificationHistory.class);
+      assertEquals(Optional.empty(), history.findLastSentAt(email));
+      history.recordSent(email, latestSend.minusSeconds(10));
+      history.recordSent(email, latestSend);
+      history.recordSent(email, latestSend.minusSeconds(5));
+    }
+
+    try (var restarted = startApplication(databaseUrl)) {
+      var history = restarted.getBean(JdbcEmailVerificationHistory.class);
+      var issuer = restarted.getBean(EmailCodeIssuer.class);
+      try {
+        assertEquals(Optional.of(latestSend), history.findLastSentAt(email));
+        assertEquals(email, issuer.prepare(email).email());
+        assertEquals(Optional.of(latestSend), history.findLastSentAt(email));
+
+        history.recordSent(email, Instant.now());
+        String mixedCaseEmail = " " + email.toUpperCase(Locale.ROOT) + " ";
+        assertThrows(IllegalStateException.class, () -> issuer.prepare(mixedCaseEmail));
+      } finally {
+        restarted.getBean(JdbcTemplate.class).update(DELETE_VERIFICATION_HISTORY, email);
+      }
+    }
+  }
+
   private ConfigurableApplicationContext startApplication(String databaseUrl) {
     return new SpringApplicationBuilder(CampusMarketApplication.class)
         .web(WebApplicationType.NONE)
         .run(
             "--spring.datasource.url=" + databaseUrl,
             "--spring.datasource.username=${CAMPUS_MARKET_TEST_DB_USER}",
-            "--spring.datasource.password=${CAMPUS_MARKET_TEST_DB_PASSWORD}");
+            "--spring.datasource.password=${CAMPUS_MARKET_TEST_DB_PASSWORD}",
+            "--campus.market.school.email.domains=example.edu");
   }
 }

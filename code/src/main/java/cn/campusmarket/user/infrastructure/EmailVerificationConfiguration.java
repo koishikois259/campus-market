@@ -1,6 +1,7 @@
 package cn.campusmarket.user.infrastructure;
 
 import cn.campusmarket.user.application.EmailCodeIssuer;
+import cn.campusmarket.user.application.EmailCodeIssuer.LatestVerificationLookup;
 import cn.campusmarket.user.domain.SchoolEmailPolicy;
 import java.security.SecureRandom;
 import java.time.Clock;
@@ -19,8 +20,11 @@ public class EmailVerificationConfiguration {
 
   @Bean
   @ConditionalOnProperty(name = DOMAINS_PROPERTY)
-  EmailCodeIssuer emailCodeIssuer(@Value("${" + DOMAINS_PROPERTY + "}") String configuredDomains) {
+  EmailCodeIssuer emailCodeIssuer(
+      @Value("${" + DOMAINS_PROPERTY + "}") String configuredDomains,
+      LatestVerificationLookup lookup) {
     Set<String> domains = new HashSet<>(Arrays.asList(configuredDomains.split(",", -1)));
-    return new EmailCodeIssuer(new SchoolEmailPolicy(domains), Clock.systemUTC(), new SecureRandom());
+    return new EmailCodeIssuer(
+        new SchoolEmailPolicy(domains), lookup, Clock.systemUTC(), new SecureRandom());
   }
 }
