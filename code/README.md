@@ -1,6 +1,6 @@
 # 校园集市 Java 工程
 
-这是实验三的实现工程。当前已有应用入口、状态接口、数据库初始化和邮箱验证规则，业务功能逐步加入。
+这是实验三的实现工程。当前已有应用入口、状态接口、数据库初始化、邮箱验证规则和验证码发放准备逻辑，业务功能逐步加入。
 
 ## 工程文档
 
@@ -32,6 +32,8 @@ GRANT ALL PRIVILEGES ON campus_market.* TO 'campus_market_app'@'127.0.0.1';
 ### 在 IntelliJ 运行
 
 打开 `pom.xml` 并加载为 Maven 项目，刷新 Maven 依赖，确认项目 SDK 为 17。在 `CampusMarketApplication` 的运行配置里设置环境变量 `CAMPUS_MARKET_DB_PASSWORD`，然后运行 `main`。数据库地址和账号默认是 `jdbc:mysql://127.0.0.1:3306/campus_market`、`campus_market_app`。如果你的端口或账号不同，可同时设置 `CAMPUS_MARKET_DB_URL` 和 `CAMPUS_MARKET_DB_USER`。运行配置不要保存为共享项目文件。
+
+启用学校邮箱发码逻辑时，在同一运行配置的「环境变量」中添加 `CAMPUS_MARKET_SCHOOL_EMAIL_DOMAINS`。值填邮箱地址 `@` 后面的域名；有多个时用英文逗号分隔，例如 `students.example.edu,staff.example.edu`（示例域名）。不设置时 Spring 不创建发码对象。当前只有发码准备逻辑，可以运行用户模块的测试验证，尚无发码接口或实际邮件发送。
 
 ### 打包成 JAR
 
