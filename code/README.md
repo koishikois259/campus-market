@@ -1,6 +1,6 @@
 # 校园集市 Java 工程
 
-这是实验三的实现工程。当前已实现学校邮箱验证码、账号注册与登录用例，以及角色和资源归属规则。各模块先实现可测试的业务逻辑，真实邮件和 HTTP 联调后置。
+这是实验三的实现工程。当前已实现用户注册登录、角色权限，以及商品草稿、审核发布、下架和查询。各模块先实现可测试的业务逻辑，真实邮件和 HTTP 联调后置。
 
 ## 工程文档
 
@@ -27,7 +27,7 @@ CREATE USER 'campus_market_app'@'127.0.0.1' IDENTIFIED BY '替换为你的密码
 GRANT ALL PRIVILEGES ON campus_market.* TO 'campus_market_app'@'127.0.0.1';
 ```
 
-已建好数据库和账号时不需要重复创建。应用账号的权限只授予本项目数据库。密码通过运行环境变量提供，不写入仓库。启动应用后，Flyway 会在 `flyway_schema_history` 中记录已执行的迁移：[V1](src/main/resources/db/migration/V1__create_market_user.sql) 创建用户表，[V2](src/main/resources/db/migration/V2__create_email_verification_history.sql) 创建发送历史表，[V3](src/main/resources/db/migration/V3__store_email_verification_challenge.sql) 增加验证码状态，[V4](src/main/resources/db/migration/V4__create_market_user_role.sql) 创建平台角色表。以后修改表结构时增加新版本，保留已经执行过的迁移。
+已建好数据库和账号时不需要重复创建。应用账号的权限只授予本项目数据库。密码通过运行环境变量提供，不写入仓库。启动应用后，Flyway 会在 `flyway_schema_history` 中记录已执行的迁移：[V1—V4](src/main/resources/db/migration) 建立用户、验证码及角色数据，[V5](src/main/resources/db/migration/V5__create_product_catalog.sql) 建立商品和审核记录。以后修改表结构时增加新版本，保留已经执行过的迁移。
 
 ### 在 IntelliJ 运行
 
@@ -71,10 +71,12 @@ Invoke-RestMethod http://127.0.0.1:8080/api/status
 
 ### 验证迁移和持久性
 
-启动成功后，在 MySQL 中执行 `SHOW TABLES FROM campus_market;`，应看到 `market_user`、`market_user_role`、`email_verification_history` 和 `flyway_schema_history`。角色表只存代交人和管理员等额外权限，普通买卖角色由业务规则赋予。集成测试只写测试库。
+启动成功后，在 MySQL 中执行 `SHOW TABLES FROM campus_market;`，可查看用户、验证码、商品 `market_product`、商品审核记录 `market_product_review` 及迁移记录 `flyway_schema_history` 等表。集成测试只写测试库。
 
 当前 Flyway 在 MySQL 9.7 上会输出版本兼容性提醒。请在独立测试库验证新迁移。
 
 要运行数据库集成测试，另建本机 MySQL 数据库 `campus_market_test`，并为测试账号授权这个库。设置 `CAMPUS_MARKET_TEST_DB_URL`（例如 `jdbc:mysql://127.0.0.1:3306/campus_market_test`）、`CAMPUS_MARKET_TEST_DB_USER` 和 `CAMPUS_MARKET_TEST_DB_PASSWORD` 后执行 `mvn test`。未设置匹配的测试库地址时，数据库测试会跳过。
 
 在 IntelliJ 可单独打开 [EmailVerificationFlowTest](src/test/java/cn/campusmarket/persistence/EmailVerificationFlowTest.java)，用类旁的运行按钮执行。上述三个变量需配置在这次 **JUnit** 的运行配置中。测试发送器在内存里接收验证码，覆盖发码、校验、重复登录、事务回滚和代交权限。需要单独看商品、订单和任务的归属规则时，可运行 [AccessPolicyTest](src/test/java/cn/campusmarket/user/domain/AccessPolicyTest.java)，无需配置 MySQL。
+
+商品模块可在 IntelliJ 运行 [ProductDomainTest](src/test/java/cn/campusmarket/product/domain/ProductDomainTest.java) 检查规则，无需 MySQL。用相同的测试库变量配置 [ProductCatalogTest](src/test/java/cn/campusmarket/persistence/ProductCatalogTest.java) 的 JUnit 运行配置，可验证草稿、审核重提、下架和多条件查询。商品尚无显示接口。
