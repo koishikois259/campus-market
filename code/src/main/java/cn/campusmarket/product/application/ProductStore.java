@@ -29,7 +29,13 @@ public interface ProductStore {
   record ReviewEntry(long reviewedVersion, long reviewerId, ReviewDecision decision, Instant at) {}
 
   record Listing(
-      UUID id, long sellerId, long version, String title, String category,
-      Product.Status status, TradeTerms.Type tradeType, BigDecimal unitPrice,
+      UUID id,
+      long sellerId,
+      long version,
+      String title,
+      String category,
+      Product.Status status,
+      TradeTerms.Type tradeType,
+      BigDecimal unitPrice,
       Integer availableQuantity) {}
 }

@@ -17,7 +17,7 @@ class AccessPolicyTest {
   private final Optional<UserAccount> admin = account(5, UserRole.ADMIN);
 
   @Test
-  void productManagementRequiresTheOwnerAndReservationsRequireADifferentBuyer() {
+  void ownersManageProductsAndOtherBuyersReserveThem() {
     assertTrue(policy.canManageProduct(seller, 1));
     assertFalse(policy.canManageProduct(guest, 1));
     assertFalse(policy.canManageProduct(buyer, 1));

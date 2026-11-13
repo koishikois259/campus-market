@@ -63,18 +63,21 @@ class EmailVerificationFlowTest {
   @BeforeEach
   void startApplication() {
     String testKey = Base64.getEncoder().encodeToString(new byte[32]);
-    app = new SpringApplicationBuilder(CampusMarketApplication.class)
-        .web(WebApplicationType.NONE)
-        .initializers((GenericApplicationContext context) -> {
-          context.registerBean(Clock.class, () -> clock, definition -> definition.setPrimary(true));
-          context.registerBean(EmailCodeSender.class, () -> sender);
-        })
-        .run(
-            "--spring.datasource.url=" + System.getenv("CAMPUS_MARKET_TEST_DB_URL"),
-            "--spring.datasource.username=${CAMPUS_MARKET_TEST_DB_USER}",
-            "--spring.datasource.password=${CAMPUS_MARKET_TEST_DB_PASSWORD}",
-            "--campus.market.school.email.domains=example.edu",
-            "--campus.market.email.verification.key=" + testKey);
+    app =
+        new SpringApplicationBuilder(CampusMarketApplication.class)
+            .web(WebApplicationType.NONE)
+            .initializers(
+                (GenericApplicationContext context) -> {
+                  context.registerBean(
+                      Clock.class, () -> clock, definition -> definition.setPrimary(true));
+                  context.registerBean(EmailCodeSender.class, () -> sender);
+                })
+            .run(
+                "--spring.datasource.url=" + System.getenv("CAMPUS_MARKET_TEST_DB_URL"),
+                "--spring.datasource.username=${CAMPUS_MARKET_TEST_DB_USER}",
+                "--spring.datasource.password=${CAMPUS_MARKET_TEST_DB_PASSWORD}",
+                "--campus.market.school.email.domains=example.edu",
+                "--campus.market.email.verification.key=" + testKey);
   }
 
   @AfterEach
@@ -82,7 +85,8 @@ class EmailVerificationFlowTest {
     if (app != null && app.isActive()) {
       try {
         var jdbc = app.getBean(JdbcTemplate.class);
-        jdbc.update("DELETE FROM email_verification_history WHERE email IN (?, ?)", email, adminEmail);
+        jdbc.update(
+            "DELETE FROM email_verification_history WHERE email IN (?, ?)", email, adminEmail);
         jdbc.update("DELETE FROM market_user WHERE email IN (?, ?)", email, adminEmail);
       } finally {
         app.close();
@@ -101,16 +105,19 @@ class EmailVerificationFlowTest {
     assertTrue(wrong.account().isEmpty());
     assertEquals(0, countAccountsFor(email));
 
-    var registered = signIn().signInOrRegister(" " + email.toUpperCase(Locale.ROOT) + " ", originalCode);
+    var registered =
+        signIn().signInOrRegister(" " + email.toUpperCase(Locale.ROOT) + " ", originalCode);
     assertEquals(Optional.of(VERIFIED), registered.verification());
     var account = registered.account().orElseThrow();
     assertEquals(Set.of(UserRole.BUYER, UserRole.SELLER), account.roles());
-    assertEquals(Optional.of(ALREADY_VERIFIED),
+    assertEquals(
+        Optional.of(ALREADY_VERIFIED),
         signIn().signInOrRegister(email, originalCode).verification());
 
     clock.advance(Duration.ofSeconds(60));
     service().requestCode(email);
-    assertEquals(account, signIn().signInOrRegister(email, sender.code.get()).account().orElseThrow());
+    assertEquals(
+        account, signIn().signInOrRegister(email, sender.code.get()).account().orElseThrow());
     assertEquals(1, countAccountsFor(email));
   }
 
@@ -119,10 +126,11 @@ class EmailVerificationFlowTest {
     service().requestCode(email);
     String code = sender.code.get();
     var transaction = new TransactionTemplate(app.getBean(PlatformTransactionManager.class));
-    transaction.executeWithoutResult(status -> {
-      assertTrue(signIn().signInOrRegister(email, code).account().isPresent());
-      status.setRollbackOnly();
-    });
+    transaction.executeWithoutResult(
+        status -> {
+          assertTrue(signIn().signInOrRegister(email, code).account().isPresent());
+          status.setRollbackOnly();
+        });
 
     assertEquals(0, countAccountsFor(email));
     assertTrue(signIn().signInOrRegister(email, code).account().isPresent());
@@ -140,8 +148,9 @@ class EmailVerificationFlowTest {
 
     service().requestCode(adminEmail);
     var admin = signIn().signInOrRegister(adminEmail, sender.code.get()).account().orElseThrow();
-    app.getBean(JdbcTemplate.class).update(
-        "INSERT INTO market_user_role (user_id, role_name) VALUES (?, 'ADMIN')", admin.id());
+    app.getBean(JdbcTemplate.class)
+        .update(
+            "INSERT INTO market_user_role (user_id, role_name) VALUES (?, 'ADMIN')", admin.id());
 
     roles.setDeliveryRole(admin.id(), ordinary.id(), true);
     roles.setDeliveryRole(admin.id(), ordinary.id(), true);
@@ -156,7 +165,7 @@ class EmailVerificationFlowTest {
   }
 
   @Test
-  void preservesWrongAttemptsAcrossRestartAndResendStartsAFreshChallenge() {
+  void preservesWrongAttemptsAcrossRestartAndResendResetsThem() {
     service().requestCode(" " + email.toUpperCase(Locale.ROOT) + " ");
     String originalCode = sender.code.get();
     String wrongCode = "000000".equals(originalCode) ? "000001" : "000000";
@@ -190,10 +199,11 @@ class EmailVerificationFlowTest {
   }
 
   @Test
-  void failedDeliveryDoesNotStartTheCooldownOrCreateAVerifiableCode() {
-    sender.beforeDelivery = () -> {
-      throw new DeliveryFailure();
-    };
+  void failedDeliveryLeavesNoCooldownOrVerifiableCode() {
+    sender.beforeDelivery =
+        () -> {
+          throw new DeliveryFailure();
+        };
     assertThrows(DeliveryFailure.class, () -> service().requestCode(email));
     assertEquals(Optional.empty(), service().verify(email, "000000"));
 
@@ -208,18 +218,21 @@ class EmailVerificationFlowTest {
     var enteredSender = new CountDownLatch(1);
     var releaseSender = new CountDownLatch(1);
     var secondStarted = new CountDownLatch(1);
-    sender.beforeDelivery = () -> {
-      enteredSender.countDown();
-      await(releaseSender);
-    };
+    sender.beforeDelivery =
+        () -> {
+          enteredSender.countDown();
+          await(releaseSender);
+        };
     var executor = Executors.newFixedThreadPool(2);
     try {
-      var first = executor.submit(() -> service().requestCode(email));
+      final var first = executor.submit(() -> service().requestCode(email));
       assertTrue(enteredSender.await(5, SECONDS));
-      var second = executor.submit(() -> {
-        secondStarted.countDown();
-        service().requestCode(email);
-      });
+      var second =
+          executor.submit(
+              () -> {
+                secondStarted.countDown();
+                service().requestCode(email);
+              });
       assertTrue(secondStarted.await(5, SECONDS));
       assertThrows(TimeoutException.class, () -> second.get(200, MILLISECONDS));
       releaseSender.countDown();
@@ -241,14 +254,18 @@ class EmailVerificationFlowTest {
     var start = new CyclicBarrier(2);
     var executor = Executors.newFixedThreadPool(2);
     try {
-      var first = executor.submit(() -> {
-        start.await(5, SECONDS);
-        return service().verify(email, code).orElseThrow();
-      });
-      var second = executor.submit(() -> {
-        start.await(5, SECONDS);
-        return service().verify(email, code).orElseThrow();
-      });
+      var first =
+          executor.submit(
+              () -> {
+                start.await(5, SECONDS);
+                return service().verify(email, code).orElseThrow();
+              });
+      var second =
+          executor.submit(
+              () -> {
+                start.await(5, SECONDS);
+                return service().verify(email, code).orElseThrow();
+              });
       assertEquals(
           Set.of(VERIFIED, ALREADY_VERIFIED),
           Set.copyOf(List.of(first.get(5, SECONDS), second.get(5, SECONDS))));
@@ -267,8 +284,8 @@ class EmailVerificationFlowTest {
   }
 
   private int countAccountsFor(String email) {
-    return app.getBean(JdbcTemplate.class).queryForObject(
-        "SELECT COUNT(*) FROM market_user WHERE email = ?", Integer.class, email);
+    return app.getBean(JdbcTemplate.class)
+        .queryForObject("SELECT COUNT(*) FROM market_user WHERE email = ?", Integer.class, email);
   }
 
   private static void await(CountDownLatch latch) {

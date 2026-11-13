@@ -30,8 +30,8 @@ public final class EmailCodeIssuer {
   }
 
   /**
-   * Looks up the most recent verification for the normalized email before generating a code.
-   * The caller must coordinate this operation with recording and sending the new code.
+   * Looks up the most recent verification for the normalized email before generating a code. The
+   * caller must coordinate this operation with recording and sending the new code.
    */
   public PreparedEmailCode prepare(String rawEmail) {
     String email = normalizeRecipient(rawEmail);

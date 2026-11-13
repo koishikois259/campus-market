@@ -24,8 +24,13 @@ public class OrderService {
   private final AccessPolicy access;
   private final Clock clock;
 
-  public OrderService(OrderStore orders, OrderUpdates updates, CancellationStore cancellations,
-      UserAccountStore accounts, AccessPolicy access, Clock clock) {
+  public OrderService(
+      OrderStore orders,
+      OrderUpdates updates,
+      CancellationStore cancellations,
+      UserAccountStore accounts,
+      AccessPolicy access,
+      Clock clock) {
     this.orders = orders;
     this.updates = updates;
     this.cancellations = cancellations;
@@ -80,9 +85,15 @@ public class OrderService {
     }
     String message = CancellationRequest.requiredReason(reason);
     var previous = cancellations.latest(id);
-    if (order.isGift() && order.status() == MarketOrder.Status.CANCELLED
-        && previous.filter(request -> request.decision() == CancellationRequest.Decision.APPROVED
-            && request.requester() == actor && request.reason().equals(message)).isPresent()) {
+    if (order.isGift()
+        && order.status() == MarketOrder.Status.CANCELLED
+        && previous
+            .filter(
+                request ->
+                    request.decision() == CancellationRequest.Decision.APPROVED
+                        && request.requester() == actor
+                        && request.reason().equals(message))
+            .isPresent()) {
       return order;
     }
     order.requireOrdinaryCancellation();
@@ -107,8 +118,11 @@ public class OrderService {
   public MarketOrder answerCancellation(long actor, UUID id, long requestId, boolean agree) {
     var order = updates.lock(id);
     requireParticipant(actor, order);
-    var request = cancellations.latest(id).filter(candidate -> candidate.id() == requestId)
-        .orElseThrow(() -> new IllegalStateException("Cancellation request has changed"));
+    var request =
+        cancellations
+            .latest(id)
+            .filter(candidate -> candidate.id() == requestId)
+            .orElseThrow(() -> new IllegalStateException("Cancellation request has changed"));
     if (actor == request.requester()) {
       throw new SecurityException("Only the other participant may answer");
     }
@@ -119,8 +133,11 @@ public class OrderService {
     Instant now = clock.instant();
     if (!order.expire(now)) {
       order.requireOrdinaryCancellation();
-      cancellations.answer(requestId, actor, agree ? CancellationRequest.Decision.APPROVED
-          : CancellationRequest.Decision.REJECTED, now);
+      cancellations.answer(
+          requestId,
+          actor,
+          agree ? CancellationRequest.Decision.APPROVED : CancellationRequest.Decision.REJECTED,
+          now);
       if (agree) {
         order.cancelByAgreement(now, request.reason());
       }
@@ -162,7 +179,8 @@ public class OrderService {
 
   @Transactional(readOnly = true)
   public MarketOrder find(long actor, UUID id) {
-    var order = orders.find(id).orElseThrow(() -> new NoSuchElementException("Order does not exist"));
+    var order =
+        orders.find(id).orElseThrow(() -> new NoSuchElementException("Order does not exist"));
     requireParticipant(actor, order);
     return order;
   }

@@ -33,14 +33,18 @@ public class ProductCatalog {
     if (access.canAdminister(viewer)) {
       return products.search(query, OptionalLong.empty());
     }
-    return viewer.map(user -> products.search(query, OptionalLong.of(user.id())))
+    return viewer
+        .map(user -> products.search(query, OptionalLong.of(user.id())))
         .orElseGet(List::of);
   }
 
   public Optional<Product> find(OptionalLong viewerId, UUID productId) {
     Optional<UserAccount> viewer = loadViewer(viewerId);
-    return products.find(productId).filter(product ->
-        product.status() == Product.Status.PUBLISHED || canReadPrivate(viewer, product));
+    return products
+        .find(productId)
+        .filter(
+            product ->
+                product.status() == Product.Status.PUBLISHED || canReadPrivate(viewer, product));
   }
 
   public List<ProductStore.ReviewEntry> reviewHistory(long viewerId, UUID productId) {

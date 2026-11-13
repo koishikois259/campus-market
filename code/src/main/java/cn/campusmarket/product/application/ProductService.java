@@ -9,8 +9,8 @@ import java.util.NoSuchElementException;
 import java.util.UUID;
 import java.util.function.Consumer;
 import org.springframework.stereotype.Service;
-import org.springframework.transaction.annotation.Transactional;
 import org.springframework.transaction.annotation.Propagation;
+import org.springframework.transaction.annotation.Transactional;
 
 /** Write use cases for the product lifecycle. Actor IDs come from trusted application context. */
 @Service
@@ -78,7 +78,8 @@ public class ProductService {
   }
 
   private Product loadForUpdate(UUID productId) {
-    return products.findForUpdate(productId)
+    return products
+        .findForUpdate(productId)
         .orElseThrow(() -> new NoSuchElementException("Product does not exist"));
   }
 

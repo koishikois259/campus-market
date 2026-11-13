@@ -8,17 +8,31 @@ import java.util.UUID;
 /** An order and its one-to-one reservation share a lifecycle and a database row. */
 public final class MarketOrder {
   public enum Status {
-    AWAITING_SELLER, NEGOTIATING, AWAITING_PAYMENT, AWAITING_DELIVERY, COMPLETED, CANCELLED
+    AWAITING_SELLER,
+    NEGOTIATING,
+    AWAITING_PAYMENT,
+    AWAITING_DELIVERY,
+    COMPLETED,
+    CANCELLED
   }
 
   public record Identity(
       UUID id, UUID productId, long buyerId, long sellerId, UUID requestId, Instant reservedAt) {}
 
   public record Progress(
-      Status status, Instant acceptedAt, TradeProposal proposal, Instant paymentStartedAt,
-      Instant paidAt, Instant receivedAt, Instant closedAt, String closedReason,
-      Instant pickedUpAt, Instant handedOverAt, boolean switchedToMeetup,
-      String deliveryException, boolean sellerStockUnavailable) {}
+      Status status,
+      Instant acceptedAt,
+      TradeProposal proposal,
+      Instant paymentStartedAt,
+      Instant paidAt,
+      Instant receivedAt,
+      Instant closedAt,
+      String closedReason,
+      Instant pickedUpAt,
+      Instant handedOverAt,
+      boolean switchedToMeetup,
+      String deliveryException,
+      boolean sellerStockUnavailable) {}
 
   private final Identity identity;
   private final OrderSnapshot snapshot;
@@ -55,9 +69,23 @@ public final class MarketOrder {
   }
 
   public static MarketOrder reserved(Identity identity, OrderSnapshot snapshot) {
-    return new MarketOrder(identity, snapshot,
-        new Progress(Status.AWAITING_SELLER, null, null, null, null, null, null, null,
-            null, null, false, null, false));
+    return new MarketOrder(
+        identity,
+        snapshot,
+        new Progress(
+            Status.AWAITING_SELLER,
+            null,
+            null,
+            null,
+            null,
+            null,
+            null,
+            null,
+            null,
+            null,
+            false,
+            null,
+            false));
   }
 
   public void accept(Instant now) {
@@ -103,7 +131,9 @@ public final class MarketOrder {
   }
 
   public void confirm(long version, boolean buyer, Instant now) {
-    if (status != Status.NEGOTIATING && proposal != null && proposal.agreed()
+    if (status != Status.NEGOTIATING
+        && proposal != null
+        && proposal.agreed()
         && proposal.version() == version) {
       return;
     }
@@ -139,8 +169,12 @@ public final class MarketOrder {
   }
 
   public void requireOrdinaryCancellation() {
-    if (terminal() || paidAt != null || receivedAt != null
-        || pickedUpAt != null || handedOverAt != null || sellerStockUnavailable) {
+    if (terminal()
+        || paidAt != null
+        || receivedAt != null
+        || pickedUpAt != null
+        || handedOverAt != null
+        || sellerStockUnavailable) {
       throw new IllegalStateException("The order no longer allows ordinary cancellation");
     }
   }
@@ -236,7 +270,8 @@ public final class MarketOrder {
 
   public void switchToMeetup(boolean goodsReturned) {
     require(Status.AWAITING_DELIVERY);
-    if (deliveryMethod() != TradeTerms.Delivery.PLATFORM || deliveryException == null
+    if (deliveryMethod() != TradeTerms.Delivery.PLATFORM
+        || deliveryException == null
         || ((sellerStockUnavailable || pickedUpAt != null) && !goodsReturned)) {
       throw new IllegalStateException("A failed delivery and verified return are required");
     }
@@ -260,7 +295,9 @@ public final class MarketOrder {
 
   public TradeTerms.Delivery deliveryMethod() {
     var option = executionOption();
-    return switchedToMeetup ? TradeTerms.Delivery.MEETUP : option == null ? null : option.delivery();
+    return switchedToMeetup
+        ? TradeTerms.Delivery.MEETUP
+        : option == null ? null : option.delivery();
   }
 
   private TradeTerms.Option executionOption() {
@@ -270,9 +307,17 @@ public final class MarketOrder {
     return proposal != null && proposal.agreed() ? proposal.option() : null;
   }
 
-  public boolean isGift() { return snapshot.terms().type() == TradeTerms.Type.GIFT; }
-  public boolean terminal() { return status == Status.CANCELLED || status == Status.COMPLETED; }
-  public boolean hasLeftSeller() { return pickedUpAt != null || handedOverAt != null || receivedAt != null; }
+  public boolean isGift() {
+    return snapshot.terms().type() == TradeTerms.Type.GIFT;
+  }
+
+  public boolean terminal() {
+    return status == Status.CANCELLED || status == Status.COMPLETED;
+  }
+
+  public boolean hasLeftSeller() {
+    return pickedUpAt != null || handedOverAt != null || receivedAt != null;
+  }
 
   public boolean returnsStockOnClosure() {
     return status == Status.CANCELLED && !hasLeftSeller() && !sellerStockUnavailable;
@@ -290,16 +335,40 @@ public final class MarketOrder {
     }
   }
 
-  public Instant acceptanceDeadline() { return identity.reservedAt().plus(Duration.ofHours(24)); }
+  public Instant acceptanceDeadline() {
+    return identity.reservedAt().plus(Duration.ofHours(24));
+  }
+
   public Instant paymentDeadline() {
     return paymentStartedAt == null ? null : paymentStartedAt.plus(Duration.ofMinutes(30));
   }
-  public Identity identity() { return identity; }
-  public OrderSnapshot snapshot() { return snapshot; }
-  public Status status() { return status; }
+
+  public Identity identity() {
+    return identity;
+  }
+
+  public OrderSnapshot snapshot() {
+    return snapshot;
+  }
+
+  public Status status() {
+    return status;
+  }
+
   public Progress progress() {
-    return new Progress(status, acceptedAt, proposal, paymentStartedAt, paidAt, receivedAt,
-        closedAt, closedReason, pickedUpAt, handedOverAt, switchedToMeetup, deliveryException,
+    return new Progress(
+        status,
+        acceptedAt,
+        proposal,
+        paymentStartedAt,
+        paidAt,
+        receivedAt,
+        closedAt,
+        closedReason,
+        pickedUpAt,
+        handedOverAt,
+        switchedToMeetup,
+        deliveryException,
         sellerStockUnavailable);
   }
 }

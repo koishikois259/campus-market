@@ -19,10 +19,10 @@ public record TradeProposal(
       throw new IllegalStateException("The proposal was revised");
     }
     return buyer
-        ? new TradeProposal(version, option, buyerConfirmedAt == null ? now : buyerConfirmedAt,
-            sellerConfirmedAt)
-        : new TradeProposal(version, option, buyerConfirmedAt,
-            sellerConfirmedAt == null ? now : sellerConfirmedAt);
+        ? new TradeProposal(
+            version, option, buyerConfirmedAt == null ? now : buyerConfirmedAt, sellerConfirmedAt)
+        : new TradeProposal(
+            version, option, buyerConfirmedAt, sellerConfirmedAt == null ? now : sellerConfirmedAt);
   }
 
   public boolean agreed() {

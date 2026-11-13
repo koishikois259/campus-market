@@ -13,14 +13,18 @@ public final class AccessPolicy {
   }
 
   public boolean canReadOrder(Optional<UserAccount> actor, long buyerId, long sellerId) {
-    return actor.filter(user ->
-        (user.hasRole(UserRole.BUYER) && user.id() == buyerId)
-            || (user.hasRole(UserRole.SELLER) && user.id() == sellerId)).isPresent();
+    return actor
+        .filter(
+            user ->
+                (user.hasRole(UserRole.BUYER) && user.id() == buyerId)
+                    || (user.hasRole(UserRole.SELLER) && user.id() == sellerId))
+        .isPresent();
   }
 
   public boolean canHandleDeliveryTask(Optional<UserAccount> actor, long assigneeId) {
-    return actor.filter(user ->
-        user.hasRole(UserRole.DELIVERY_AGENT) && user.id() == assigneeId).isPresent();
+    return actor
+        .filter(user -> user.hasRole(UserRole.DELIVERY_AGENT) && user.id() == assigneeId)
+        .isPresent();
   }
 
   public boolean canAdminister(Optional<UserAccount> actor) {

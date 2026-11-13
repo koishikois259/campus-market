@@ -31,8 +31,14 @@ public class DeliveryService {
   private final AccessPolicy access;
   private final Clock clock;
 
-  public DeliveryService(DeliveryStore deliveries, OrderUpdates updates, OrderStore orders,
-      PaymentStore payments, UserAccountStore accounts, AccessPolicy access, Clock clock) {
+  public DeliveryService(
+      DeliveryStore deliveries,
+      OrderUpdates updates,
+      OrderStore orders,
+      PaymentStore payments,
+      UserAccountStore accounts,
+      AccessPolicy access,
+      Clock clock) {
     this.deliveries = deliveries;
     this.updates = updates;
     this.orders = orders;
@@ -115,12 +121,13 @@ public class DeliveryService {
     return report(order, seller, reason, true);
   }
 
-  public DeliveryIssue verifyGoods(long admin, UUID id, long issueId, DeliveryIssue.GoodsState state,
-      String note) {
+  public DeliveryIssue verifyGoods(
+      long admin, UUID id, long issueId, DeliveryIssue.GoodsState state, String note) {
     requireAdmin(admin);
     updates.lock(id);
-    var issue = requireIssue(id, issueId).verifyGoods(
-        state, admin, CancellationRequest.requiredReason(note), clock.instant());
+    var issue =
+        requireIssue(id, issueId)
+            .verifyGoods(state, admin, CancellationRequest.requiredReason(note), clock.instant());
     deliveries.saveIssue(issue);
     return issue;
   }
@@ -152,11 +159,17 @@ public class DeliveryService {
       return issue;
     }
     var now = clock.instant();
-    var before = order.status();
-    var resolved = issue.resolve(DeliveryIssue.Resolution.CANCELLED, admin,
-        CancellationRequest.requiredReason(note), now);
+    var resolved =
+        issue.resolve(
+            DeliveryIssue.Resolution.CANCELLED,
+            admin,
+            CancellationRequest.requiredReason(note),
+            now);
+    final var before = order.status();
     order.cancelAfterDeliveryException(now, issue.goods() != DeliveryIssue.GoodsState.UNVERIFIED);
-    payments.find(id).filter(payment -> payment.capture() == PaymentRecord.Capture.SUCCEEDED)
+    payments
+        .find(id)
+        .filter(payment -> payment.capture() == PaymentRecord.Capture.SUCCEEDED)
         .ifPresent(payment -> payments.requestRefund(id, issue.reason()));
     deliveries.saveIssue(resolved);
     updates.save(order, before);
@@ -170,7 +183,10 @@ public class DeliveryService {
 
   @Transactional(readOnly = true)
   public List<DeliveryTask> assignedTo(long courier, int limit, int offset) {
-    if (!accounts.findById(courier).map(user -> user.hasRole(UserRole.DELIVERY_AGENT)).orElse(false)) {
+    if (!accounts
+        .findById(courier)
+        .map(user -> user.hasRole(UserRole.DELIVERY_AGENT))
+        .orElse(false)) {
       throw new SecurityException("Delivery role is required");
     }
     if (limit < 1 || limit > 100 || offset < 0) {
@@ -193,15 +209,18 @@ public class DeliveryService {
     String description = CancellationRequest.requiredReason(reason);
     order.recordDeliveryException(description, sellerCannotSupplyGoods);
     UUID id = order.identity().id();
-    var state = order.hasLeftSeller() ? DeliveryIssue.GoodsState.UNVERIFIED
-        : DeliveryIssue.GoodsState.NOT_PICKED;
+    var state =
+        order.hasLeftSeller()
+            ? DeliveryIssue.GoodsState.UNVERIFIED
+            : DeliveryIssue.GoodsState.NOT_PICKED;
     deliveries.report(id, actor, description, state, clock.instant());
     updates.save(order, order.status());
     return latestIssue(id);
   }
 
   private DeliveryTask taskFor(long actor, UUID id) {
-    var task = deliveries.task(id).orElseThrow(() -> new NoSuchElementException("No delivery task"));
+    var task =
+        deliveries.task(id).orElseThrow(() -> new NoSuchElementException("No delivery task"));
     if (!access.canHandleDeliveryTask(accounts.findById(actor), task.assignee())) {
       throw new SecurityException("Only the assigned courier may access this task");
     }
@@ -228,9 +247,14 @@ public class DeliveryService {
   public void closeCancelledTask(OrderUpdates.Cancelled cancelled) {
     UUID id = cancelled.orderId();
     closeTask(id);
-    deliveries.latestIssue(id).filter(issue -> issue.resolution() == DeliveryIssue.Resolution.OPEN)
-        .ifPresent(issue -> deliveries.saveIssue(issue.resolve(
-            DeliveryIssue.Resolution.CANCELLED, null, null, clock.instant())));
+    deliveries
+        .latestIssue(id)
+        .filter(issue -> issue.resolution() == DeliveryIssue.Resolution.OPEN)
+        .ifPresent(
+            issue ->
+                deliveries.saveIssue(
+                    issue.resolve(
+                        DeliveryIssue.Resolution.CANCELLED, null, null, clock.instant())));
   }
 
   private void requireAdmin(long actor) {

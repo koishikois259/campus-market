@@ -27,24 +27,27 @@ import org.springframework.stereotype.Repository;
 /** Keeps SQL, row mapping and the JSON representation out of the product model. */
 @Repository
 public class JdbcProductStore implements ProductStore {
-  private static final String SELECT_PRODUCT = """
+  private static final String SELECT_PRODUCT =
+      """
       SELECT id, seller_id, version, status, title, description, category, item_condition,
              wear_notes, images, available_quantity, active_trade_count, relist_remaining_limit,
              trade_type, unit_price,
              after_sale, confirmation_mode, payment_methods, delivery_methods
       FROM market_product WHERE id = :id
       """;
-  private static final String INSERT_PRODUCT = """
+  private static final String INSERT_PRODUCT =
+      """
       INSERT INTO market_product
         (id, seller_id, version, status, title, description, category, item_condition,
-         wear_notes, images, available_quantity, relist_remaining_limit, trade_type, unit_price, after_sale,
-         confirmation_mode, payment_methods, delivery_methods)
+         wear_notes, images, available_quantity, relist_remaining_limit, trade_type,
+         unit_price, after_sale, confirmation_mode, payment_methods, delivery_methods)
       VALUES
         (:id, :seller, :version, :status, :title, :description, :category, :condition,
          :wear, :images, :quantity, :relistLimit, :type, :price, :afterSale, :confirmation,
          :payments, :deliveries)
       """;
-  private static final String UPDATE_PRODUCT = """
+  private static final String UPDATE_PRODUCT =
+      """
       UPDATE market_product SET
         version = :version, status = :status, title = :title, description = :description,
         category = :category, item_condition = :condition, wear_notes = :wear, images = :images,
@@ -55,16 +58,19 @@ public class JdbcProductStore implements ProductStore {
         payment_methods = :payments, delivery_methods = :deliveries
       WHERE id = :id AND version = :previousVersion
       """;
-  private static final String INSERT_REVIEW = """
+  private static final String INSERT_REVIEW =
+      """
       INSERT INTO market_product_review
         (product_id, reviewed_version, reviewer_id, outcome, reason, reviewed_at_utc)
       VALUES (:id, :version, :reviewer, :outcome, :reason, UTC_TIMESTAMP(6))
       """;
-  private static final String SELECT_REVIEWS = """
+  private static final String SELECT_REVIEWS =
+      """
       SELECT reviewed_version, reviewer_id, outcome, reason, reviewed_at_utc
       FROM market_product_review WHERE product_id = :id ORDER BY reviewed_version
       """;
-  private static final String SELECT_LISTINGS = """
+  private static final String SELECT_LISTINGS =
+      """
       SELECT id, seller_id, version, title, category, status, trade_type, unit_price,
              available_quantity
       FROM market_product WHERE status = :status
@@ -72,7 +78,8 @@ public class JdbcProductStore implements ProductStore {
 
   private static final TypeReference<List<ProductImage>> IMAGES = new TypeReference<>() {};
   private static final TypeReference<Set<TradeTerms.Payment>> PAYMENTS = new TypeReference<>() {};
-  private static final TypeReference<Set<TradeTerms.Delivery>> DELIVERIES = new TypeReference<>() {};
+  private static final TypeReference<Set<TradeTerms.Delivery>> DELIVERIES =
+      new TypeReference<>() {};
 
   private final NamedParameterJdbcTemplate jdbc;
   private final ObjectMapper json;
@@ -99,7 +106,8 @@ public class JdbcProductStore implements ProductStore {
 
   private Optional<Product> load(UUID id, String sql) {
     return jdbc.query(
-        sql, Map.of("id", id.toString()),
+        sql,
+        Map.of("id", id.toString()),
         rows -> rows.next() ? Optional.of(readProduct(rows)) : Optional.empty());
   }
 
@@ -114,24 +122,29 @@ public class JdbcProductStore implements ProductStore {
   @Override
   public void appendReview(
       UUID productId, long reviewedVersion, long reviewerId, ReviewDecision decision) {
-    var parameters = new MapSqlParameterSource()
-        .addValue("id", productId.toString())
-        .addValue("version", reviewedVersion)
-        .addValue("reviewer", reviewerId)
-        .addValue("outcome", decision.outcome().name())
-        .addValue("reason", decision.reason());
+    var parameters =
+        new MapSqlParameterSource()
+            .addValue("id", productId.toString())
+            .addValue("version", reviewedVersion)
+            .addValue("reviewer", reviewerId)
+            .addValue("outcome", decision.outcome().name())
+            .addValue("reason", decision.reason());
     jdbc.update(INSERT_REVIEW, parameters);
   }
 
   @Override
   public List<ReviewEntry> reviewHistory(UUID productId) {
-    return jdbc.query(SELECT_REVIEWS, Map.of("id", productId.toString()), (rows, index) ->
-        new ReviewEntry(
-            rows.getLong("reviewed_version"),
-            rows.getLong("reviewer_id"),
-            new ReviewDecision(
-                enumValue(rows, "outcome", ReviewDecision.Outcome.class), rows.getString("reason")),
-            rows.getObject("reviewed_at_utc", LocalDateTime.class).toInstant(ZoneOffset.UTC)));
+    return jdbc.query(
+        SELECT_REVIEWS,
+        Map.of("id", productId.toString()),
+        (rows, index) ->
+            new ReviewEntry(
+                rows.getLong("reviewed_version"),
+                rows.getLong("reviewer_id"),
+                new ReviewDecision(
+                    enumValue(rows, "outcome", ReviewDecision.Outcome.class),
+                    rows.getString("reason")),
+                rows.getObject("reviewed_at_utc", LocalDateTime.class).toInstant(ZoneOffset.UTC)));
   }
 
   @Override
@@ -168,30 +181,44 @@ public class JdbcProductStore implements ProductStore {
   }
 
   private Product readProduct(ResultSet rows) throws SQLException {
-    var terms = new TradeTerms(
-        enumValue(rows, "trade_type", TradeTerms.Type.class),
-        rows.getBigDecimal("unit_price"),
-        enumValue(rows, "after_sale", TradeTerms.AfterSale.class),
-        enumValue(rows, "confirmation_mode", TradeTerms.Confirmation.class),
-        readJson(rows.getString("payment_methods"), PAYMENTS),
-        readJson(rows.getString("delivery_methods"), DELIVERIES));
-    var details = new ProductDetails(
-        rows.getString("title"), rows.getString("description"), rows.getString("category"),
-        enumValue(rows, "item_condition", ProductDetails.Condition.class),
-        rows.getString("wear_notes"), readJson(rows.getString("images"), IMAGES),
-        rows.getObject("available_quantity", Integer.class), terms);
+    var terms =
+        new TradeTerms(
+            enumValue(rows, "trade_type", TradeTerms.Type.class),
+            rows.getBigDecimal("unit_price"),
+            enumValue(rows, "after_sale", TradeTerms.AfterSale.class),
+            enumValue(rows, "confirmation_mode", TradeTerms.Confirmation.class),
+            readJson(rows.getString("payment_methods"), PAYMENTS),
+            readJson(rows.getString("delivery_methods"), DELIVERIES));
+    var details =
+        new ProductDetails(
+            rows.getString("title"),
+            rows.getString("description"),
+            rows.getString("category"),
+            enumValue(rows, "item_condition", ProductDetails.Condition.class),
+            rows.getString("wear_notes"),
+            readJson(rows.getString("images"), IMAGES),
+            rows.getObject("available_quantity", Integer.class),
+            terms);
     return Product.restore(
-        UUID.fromString(rows.getString("id")), rows.getLong("seller_id"), rows.getLong("version"),
-        enumValue(rows, "status", Product.Status.class), details, rows.getInt("active_trade_count"),
+        UUID.fromString(rows.getString("id")),
+        rows.getLong("seller_id"),
+        rows.getLong("version"),
+        enumValue(rows, "status", Product.Status.class),
+        details,
+        rows.getInt("active_trade_count"),
         rows.getObject("relist_remaining_limit", Integer.class));
   }
 
   private static Listing readListing(ResultSet rows) throws SQLException {
     return new Listing(
-        UUID.fromString(rows.getString("id")), rows.getLong("seller_id"), rows.getLong("version"),
-        rows.getString("title"), rows.getString("category"),
+        UUID.fromString(rows.getString("id")),
+        rows.getLong("seller_id"),
+        rows.getLong("version"),
+        rows.getString("title"),
+        rows.getString("category"),
         enumValue(rows, "status", Product.Status.class),
-        enumValue(rows, "trade_type", TradeTerms.Type.class), rows.getBigDecimal("unit_price"),
+        enumValue(rows, "trade_type", TradeTerms.Type.class),
+        rows.getBigDecimal("unit_price"),
         rows.getObject("available_quantity", Integer.class));
   }
 

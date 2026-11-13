@@ -43,15 +43,28 @@ public record TradeTerms(
   }
 
   void requirePublishable() {
+    requireCompleteDeclaration();
+    requireTermsForTradeType();
+    requireOptionsForConfirmationMode();
+  }
+
+  private void requireCompleteDeclaration() {
     if (type == null || confirmation == null || unitPrice == null) {
       throw new IllegalArgumentException("Trade type, confirmation mode and price are required");
     }
+  }
+
+  private void requireTermsForTradeType() {
     if (type == Type.SALE && (unitPrice.signum() == 0 || afterSale == null)) {
       throw new IllegalArgumentException("A sale needs a positive price and an after-sale choice");
     }
-    if (type == Type.GIFT && (unitPrice.signum() != 0 || !payments.isEmpty() || afterSale != null)) {
+    if (type == Type.GIFT
+        && (unitPrice.signum() != 0 || !payments.isEmpty() || afterSale != null)) {
       throw new IllegalArgumentException("A gift has zero price and no payment or refund terms");
     }
+  }
+
+  private void requireOptionsForConfirmationMode() {
     if (confirmation == Confirmation.REQUIRED && (!payments.isEmpty() || !deliveries.isEmpty())) {
       throw new IllegalArgumentException("Fixed options apply only when confirmation is skipped");
     }
@@ -83,20 +96,38 @@ public record TradeTerms(
   public static boolean supportsOption(Type type, Option option) {
     return switch (type) {
       case GIFT -> option.payment().isEmpty();
-      case SALE -> option.payment().filter(
-          payment -> payment == Payment.ONLINE || option.delivery() == Delivery.MEETUP).isPresent();
+      case SALE ->
+          option
+              .payment()
+              .filter(payment -> payment == Payment.ONLINE || option.delivery() == Delivery.MEETUP)
+              .isPresent();
     };
   }
 
-  public enum Type { SALE, GIFT }
+  public enum Type {
+    SALE,
+    GIFT
+  }
 
-  public enum AfterSale { SUPPORTED, UNSUPPORTED }
+  public enum AfterSale {
+    SUPPORTED,
+    UNSUPPORTED
+  }
 
-  public enum Confirmation { REQUIRED, SKIPPED }
+  public enum Confirmation {
+    REQUIRED,
+    SKIPPED
+  }
 
-  public enum Payment { ONLINE, IN_PERSON }
+  public enum Payment {
+    ONLINE,
+    IN_PERSON
+  }
 
-  public enum Delivery { MEETUP, PLATFORM }
+  public enum Delivery {
+    MEETUP,
+    PLATFORM
+  }
 
   public record Option(Optional<Payment> payment, Delivery delivery) {
     public Option {

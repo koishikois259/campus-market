@@ -17,30 +17,44 @@ public class SimulatedReturnFundsChannel implements ReturnFundsChannel {
 
   @Override
   public BigDecimal totalRefunded(UUID orderId) {
-    return jdbc.queryForObject("""
+    return jdbc.queryForObject(
+        """
         SELECT COALESCE(SUM(amount), 0) FROM simulated_return_fund_effect
         WHERE order_id = ? AND operation = 'REFUND'
-        """, BigDecimal.class, orderId.toString());
+        """,
+        BigDecimal.class,
+        orderId.toString());
   }
 
   @Override
   public boolean recorded(UUID orderId, UUID requestId, Operation operation) {
-    return Boolean.TRUE.equals(jdbc.queryForObject("""
-        SELECT EXISTS (
-            SELECT 1 FROM simulated_return_fund_effect
-            WHERE order_id = ? AND request_id = ? AND operation = ?
-        )
-        """, Boolean.class, orderId.toString(), requestId.toString(), operation.name()));
+    return Boolean.TRUE.equals(
+        jdbc.queryForObject(
+            """
+            SELECT EXISTS (
+                SELECT 1 FROM simulated_return_fund_effect
+                WHERE order_id = ? AND request_id = ? AND operation = ?
+            )
+            """,
+            Boolean.class,
+            orderId.toString(),
+            requestId.toString(),
+            operation.name()));
   }
 
   @Override
   public PaymentChannel.Result execute(
       UUID orderId, UUID requestId, Operation operation, BigDecimal amount) {
-    jdbc.update("""
+    jdbc.update(
+        """
         INSERT INTO simulated_return_fund_effect (order_id, request_id, operation, amount)
         VALUES (?, ?, ?, ?)
         ON DUPLICATE KEY UPDATE operation = operation
-        """, orderId.toString(), requestId.toString(), operation.name(), amount);
+        """,
+        orderId.toString(),
+        requestId.toString(),
+        operation.name(),
+        amount);
     return PaymentChannel.Result.SUCCEEDED;
   }
 }

@@ -13,28 +13,33 @@ import org.springframework.stereotype.Repository;
 /** Stores the current challenge and uses its email primary key to serialize updates. */
 @Repository
 public class JdbcEmailVerificationHistory implements EmailVerificationStore {
-  private static final String FIND_LAST_SEND = """
+  private static final String FIND_LAST_SEND =
+      """
       SELECT last_sent_at_utc
       FROM email_verification_history
       WHERE email = ?
       """;
-  private static final String ENSURE_LOCK_ROW = """
+  private static final String ENSURE_LOCK_ROW =
+      """
       INSERT INTO email_verification_history (email)
       VALUES (?)
       ON DUPLICATE KEY UPDATE email = email
       """;
-  private static final String FIND_CHALLENGE_FOR_UPDATE = """
+  private static final String FIND_CHALLENGE_FOR_UPDATE =
+      """
       SELECT last_sent_at_utc, code_mac, failed_attempts, verified
       FROM email_verification_history
       WHERE email = ?
       FOR UPDATE
       """;
-  private static final String SAVE_CHALLENGE = """
+  private static final String SAVE_CHALLENGE =
+      """
       UPDATE email_verification_history
       SET last_sent_at_utc = ?, code_mac = ?, failed_attempts = 0, verified = FALSE
       WHERE email = ?
       """;
-  private static final String SAVE_ATTEMPT = """
+  private static final String SAVE_ATTEMPT =
+      """
       UPDATE email_verification_history SET failed_attempts = ?, verified = ?
       WHERE email = ?
       """;
@@ -47,16 +52,16 @@ public class JdbcEmailVerificationHistory implements EmailVerificationStore {
 
   @Override
   public Optional<Instant> findLastSentAt(String normalizedEmail) {
-    return findLastSentAt(FIND_LAST_SEND, normalizedEmail);
+    return queryLastSentAt(FIND_LAST_SEND, normalizedEmail);
   }
 
   @Override
   public Optional<Instant> lockAndFindLastSentAt(String normalizedEmail) {
     jdbc.update(ENSURE_LOCK_ROW, normalizedEmail);
-    return findLastSentAt(FIND_LAST_SEND + "FOR UPDATE", normalizedEmail);
+    return queryLastSentAt(FIND_LAST_SEND + "FOR UPDATE", normalizedEmail);
   }
 
-  private Optional<Instant> findLastSentAt(String sql, String normalizedEmail) {
+  private Optional<Instant> queryLastSentAt(String sql, String normalizedEmail) {
     return jdbc.query(
         sql,
         rows -> {
@@ -82,10 +87,11 @@ public class JdbcEmailVerificationHistory implements EmailVerificationStore {
             return Optional.empty();
           }
           var utc = rows.getObject("last_sent_at_utc", LocalDateTime.class);
-          var state = EmailVerification.restore(
-              utc.toInstant(ZoneOffset.UTC),
-              rows.getInt("failed_attempts"),
-              rows.getBoolean("verified"));
+          var state =
+              EmailVerification.restore(
+                  utc.toInstant(ZoneOffset.UTC),
+                  rows.getInt("failed_attempts"),
+                  rows.getBoolean("verified"));
           return Optional.of(new StoredChallenge(state, codeMac));
         },
         normalizedEmail);

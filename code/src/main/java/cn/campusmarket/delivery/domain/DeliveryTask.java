@@ -4,9 +4,20 @@ import java.time.Instant;
 import java.util.UUID;
 
 public record DeliveryTask(
-    UUID orderId, long assignee, long assignedBy, Instant assignedAt,
-    Instant pickedAt, Instant handedAt, Status status) {
-  public enum Status { ASSIGNED, PICKED_UP, HANDED_OVER, FAILED, CLOSED }
+    UUID orderId,
+    long assignee,
+    long assignedBy,
+    Instant assignedAt,
+    Instant pickedAt,
+    Instant handedAt,
+    Status status) {
+  public enum Status {
+    ASSIGNED,
+    PICKED_UP,
+    HANDED_OVER,
+    FAILED,
+    CLOSED
+  }
 
   public static DeliveryTask assigned(UUID orderId, long assignee, long admin, Instant at) {
     return new DeliveryTask(orderId, assignee, admin, at, null, null, Status.ASSIGNED);
@@ -25,18 +36,21 @@ public record DeliveryTask(
       return this;
     }
     require(Status.PICKED_UP);
-    return new DeliveryTask(orderId, assignee, assignedBy, assignedAt, pickedAt, at, Status.HANDED_OVER);
+    return new DeliveryTask(
+        orderId, assignee, assignedBy, assignedAt, pickedAt, at, Status.HANDED_OVER);
   }
 
   public DeliveryTask fail() {
     if (status != Status.ASSIGNED && status != Status.PICKED_UP) {
       throw new IllegalStateException("Task no longer accepts failure reports");
     }
-    return new DeliveryTask(orderId, assignee, assignedBy, assignedAt, pickedAt, null, Status.FAILED);
+    return new DeliveryTask(
+        orderId, assignee, assignedBy, assignedAt, pickedAt, null, Status.FAILED);
   }
 
   public DeliveryTask close() {
-    return new DeliveryTask(orderId, assignee, assignedBy, assignedAt, pickedAt, handedAt, Status.CLOSED);
+    return new DeliveryTask(
+        orderId, assignee, assignedBy, assignedAt, pickedAt, handedAt, Status.CLOSED);
   }
 
   private void require(Status expected) {

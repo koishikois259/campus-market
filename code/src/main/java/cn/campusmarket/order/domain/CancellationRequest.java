@@ -3,9 +3,19 @@ package cn.campusmarket.order.domain;
 import java.time.Instant;
 
 public record CancellationRequest(
-    long id, long requester, String reason, Instant requestedAt, Long responder, Decision decision,
+    long id,
+    long requester,
+    String reason,
+    Instant requestedAt,
+    Long responder,
+    Decision decision,
     Instant answeredAt) {
-  public enum Decision { PENDING, APPROVED, REJECTED, CLOSED }
+  public enum Decision {
+    PENDING,
+    APPROVED,
+    REJECTED,
+    CLOSED
+  }
 
   public static String requiredReason(String value) {
     if (value == null || value.isBlank()) {

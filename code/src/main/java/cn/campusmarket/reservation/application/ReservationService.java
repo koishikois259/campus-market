@@ -20,7 +20,11 @@ import org.springframework.transaction.annotation.Transactional;
 @Service
 public class ReservationService {
   public record Request(
-      UUID requestId, UUID productId, long version, BigDecimal price, int quantity,
+      UUID requestId,
+      UUID productId,
+      long version,
+      BigDecimal price,
+      int quantity,
       TradeTerms.Option selection) {
     public Request {
       Objects.requireNonNull(requestId);
@@ -38,8 +42,12 @@ public class ReservationService {
   private final AccessPolicy access;
   private final Clock clock;
 
-  public ReservationService(ProductStore products, OrderStore orders, UserAccountStore accounts,
-      AccessPolicy access, Clock clock) {
+  public ReservationService(
+      ProductStore products,
+      OrderStore orders,
+      UserAccountStore accounts,
+      AccessPolicy access,
+      Clock clock) {
     this.products = products;
     this.orders = orders;
     this.accounts = accounts;
@@ -57,8 +65,10 @@ public class ReservationService {
     if (previous.isPresent()) {
       return verifyReplay(previous.get(), request);
     }
-    var product = products.findForUpdate(request.productId())
-        .orElseThrow(() -> new NoSuchElementException("Product does not exist"));
+    var product =
+        products
+            .findForUpdate(request.productId())
+            .orElseThrow(() -> new NoSuchElementException("Product does not exist"));
     previous = orders.findRequest(buyerId, request.requestId());
     if (previous.isPresent()) {
       return verifyReplay(previous.get(), request);
@@ -71,8 +81,14 @@ public class ReservationService {
     if (snapshot.terms().unitPrice().compareTo(request.price()) != 0) {
       throw new IllegalStateException("The displayed price has changed");
     }
-    var identity = new MarketOrder.Identity(UUID.randomUUID(), product.id(), buyerId,
-        product.sellerId(), request.requestId(), clock.instant());
+    var identity =
+        new MarketOrder.Identity(
+            UUID.randomUUID(),
+            product.id(),
+            buyerId,
+            product.sellerId(),
+            request.requestId(),
+            clock.instant());
     var order = MarketOrder.reserved(identity, snapshot);
     try {
       orders.insert(order);

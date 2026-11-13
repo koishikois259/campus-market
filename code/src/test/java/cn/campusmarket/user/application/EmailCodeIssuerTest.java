@@ -17,12 +17,15 @@ import org.junit.jupiter.api.Test;
 class EmailCodeIssuerTest {
   private static final Instant NOW = Instant.parse("2026-11-10T08:00:00Z");
   private static final String EMAIL = "reader@students.example.edu";
+
   @Test
   void preparesSixDigitsAndLooksUpTheNormalizedEmail() {
-    var issuer = issuerWith(email -> {
-      assertEquals(EMAIL, email);
-      return Optional.empty();
-    });
+    var issuer =
+        issuerWith(
+            email -> {
+              assertEquals(EMAIL, email);
+              return Optional.empty();
+            });
     var prepared = issuer.prepare(" Reader@STUDENTS.EXAMPLE.EDU ");
 
     assertEquals(EMAIL, prepared.email());
@@ -33,9 +36,11 @@ class EmailCodeIssuerTest {
 
   @Test
   void rejectsOutsideDomainBeforeLookingUpVerification() {
-    var issuer = issuerWith(email -> {
-      throw new AssertionError("Invalid email reached the lookup");
-    });
+    var issuer =
+        issuerWith(
+            email -> {
+              throw new AssertionError("Invalid email reached the lookup");
+            });
     assertThrows(IllegalArgumentException.class, () -> issuer.prepare("reader@outside.edu"));
   }
 

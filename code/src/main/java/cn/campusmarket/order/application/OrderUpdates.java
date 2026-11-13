@@ -22,7 +22,10 @@ public class OrderUpdates {
   private final CancellationStore cancellations;
   private final ApplicationEventPublisher events;
 
-  public OrderUpdates(OrderStore orders, ProductStore products, CancellationStore cancellations,
+  public OrderUpdates(
+      OrderStore orders,
+      ProductStore products,
+      CancellationStore cancellations,
       ApplicationEventPublisher events) {
     this.orders = orders;
     this.products = products;
@@ -40,7 +43,9 @@ public class OrderUpdates {
       product.closeTrade(order.snapshot().quantity(), order.returnsStockOnClosure());
       products.update(product, product.version());
     }
-    if (order.terminal() || order.progress().paidAt() != null || order.progress().receivedAt() != null
+    if (order.terminal()
+        || order.progress().paidAt() != null
+        || order.progress().receivedAt() != null
         || order.hasLeftSeller()) {
       Instant closed = order.progress().closedAt();
       if (closed == null) {
@@ -56,10 +61,13 @@ public class OrderUpdates {
         closed = order.progress().handedOverAt();
       }
       final Instant at = closed;
-      cancellations.latest(order.identity().id())
+      cancellations
+          .latest(order.identity().id())
           .filter(request -> request.decision() == CancellationRequest.Decision.PENDING)
-          .ifPresent(request -> cancellations.answer(
-              request.id(), null, CancellationRequest.Decision.CLOSED, at));
+          .ifPresent(
+              request ->
+                  cancellations.answer(
+                      request.id(), null, CancellationRequest.Decision.CLOSED, at));
     }
     orders.save(order);
     if (before != MarketOrder.Status.CANCELLED && order.status() == MarketOrder.Status.CANCELLED) {

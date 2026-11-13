@@ -71,8 +71,11 @@ class DatabaseMigrationTest {
     try (var app = startApplication(databaseUrl)) {
       var history = app.getBean(JdbcEmailVerificationHistory.class);
       assertEquals(Optional.empty(), history.findLastSentAt(email));
-      app.getBean(JdbcTemplate.class).update(
-          SEED_VERIFICATION_HISTORY, email, LocalDateTime.ofInstant(latestSend, ZoneOffset.UTC));
+      app.getBean(JdbcTemplate.class)
+          .update(
+              SEED_VERIFICATION_HISTORY,
+              email,
+              LocalDateTime.ofInstant(latestSend, ZoneOffset.UTC));
     }
 
     try (var restarted = startApplication(databaseUrl)) {
@@ -83,8 +86,9 @@ class DatabaseMigrationTest {
         assertEquals(email, issuer.prepare(email).email());
         assertEquals(Optional.of(latestSend), history.findLastSentAt(email));
 
-        restarted.getBean(JdbcTemplate.class).update(
-            UPDATE_VERIFICATION_HISTORY, LocalDateTime.now(ZoneOffset.UTC), email);
+        restarted
+            .getBean(JdbcTemplate.class)
+            .update(UPDATE_VERIFICATION_HISTORY, LocalDateTime.now(ZoneOffset.UTC), email);
         String mixedCaseEmail = " " + email.toUpperCase(Locale.ROOT) + " ";
         assertThrows(IllegalStateException.class, () -> issuer.prepare(mixedCaseEmail));
       } finally {

@@ -5,7 +5,9 @@ import cn.campusmarket.user.domain.EmailVerification;
 import java.time.Instant;
 import java.util.Optional;
 
-/** Persistence operations for one current email challenge. Locking methods require a transaction. */
+/**
+ * Persistence operations for one current email challenge. Locking methods require a transaction.
+ */
 public interface EmailVerificationStore extends LatestVerificationLookup {
   Optional<Instant> lockAndFindLastSentAt(String normalizedEmail);
 

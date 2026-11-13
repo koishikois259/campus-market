@@ -26,5 +26,8 @@ public record ReviewDecision(Outcome outcome, String reason) {
     return new ReviewDecision(Outcome.REJECTED, reason);
   }
 
-  public enum Outcome { APPROVED, REJECTED }
+  public enum Outcome {
+    APPROVED,
+    REJECTED
+  }
 }

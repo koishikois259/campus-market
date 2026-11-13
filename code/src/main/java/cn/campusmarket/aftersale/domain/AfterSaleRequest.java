@@ -6,16 +6,30 @@ import java.time.Instant;
 import java.util.Objects;
 import java.util.UUID;
 
-/** One return request owns its lifecycle and the immutable quantity and price agreed at purchase. */
+/**
+ * One return request owns its lifecycle and the immutable quantity and price agreed at purchase.
+ */
 public record AfterSaleRequest(
     Claim claim, Status status, Instant refundedAt, String refundFailure) {
   public enum Status {
-    AWAITING_SELLER, SELLER_REJECTED, ADMIN_REVIEW, AWAITING_RETURN, AWAITING_INSPECTION,
-    RETURN_EXCEPTION, REFUNDING, REFUNDED, DENIED
+    AWAITING_SELLER,
+    SELLER_REJECTED,
+    ADMIN_REVIEW,
+    AWAITING_RETURN,
+    AWAITING_INSPECTION,
+    RETURN_EXCEPTION,
+    REFUNDING,
+    REFUNDED,
+    DENIED
   }
 
   public record Claim(
-      UUID id, UUID orderId, UUID submissionId, int quantity, BigDecimal amount, String reason,
+      UUID id,
+      UUID orderId,
+      UUID submissionId,
+      int quantity,
+      BigDecimal amount,
+      String reason,
       Instant submittedAt) {}
 
   public static AfterSaleRequest submitted(Claim claim) {

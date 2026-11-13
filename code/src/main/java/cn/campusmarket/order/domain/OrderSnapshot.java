@@ -6,7 +6,11 @@ import java.math.BigDecimal;
 import java.util.Objects;
 
 public record OrderSnapshot(
-    String title, long productVersion, int quantity, TradeTerms terms, TradeTerms.Option selection) {
+    String title,
+    long productVersion,
+    int quantity,
+    TradeTerms terms,
+    TradeTerms.Option selection) {
   public OrderSnapshot {
     Objects.requireNonNull(title);
     Objects.requireNonNull(terms);
@@ -18,13 +22,18 @@ public record OrderSnapshot(
         throw new IllegalArgumentException("Select a supported payment and delivery option");
       }
     } else if (selection != null) {
-      throw new IllegalArgumentException("This order negotiates its option after seller acceptance");
+      throw new IllegalArgumentException(
+          "This order negotiates its option after seller acceptance");
     }
   }
 
   public static OrderSnapshot capture(Product product, int quantity, TradeTerms.Option selection) {
-    return new OrderSnapshot(product.details().title(), product.version(), quantity,
-        product.details().terms(), selection);
+    return new OrderSnapshot(
+        product.details().title(),
+        product.version(),
+        quantity,
+        product.details().terms(),
+        selection);
   }
 
   public BigDecimal total() {

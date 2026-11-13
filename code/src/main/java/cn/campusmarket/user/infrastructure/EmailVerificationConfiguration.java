@@ -39,8 +39,7 @@ public class EmailVerificationConfiguration {
       LatestVerificationLookup lookup,
       Clock clock) {
     Set<String> domains = new HashSet<>(Arrays.asList(configuredDomains.split(",", -1)));
-    return new EmailCodeIssuer(
-        new SchoolEmailPolicy(domains), lookup, clock, new SecureRandom());
+    return new EmailCodeIssuer(new SchoolEmailPolicy(domains), lookup, clock, new SecureRandom());
   }
 
   @Bean
@@ -57,7 +56,8 @@ public class EmailVerificationConfiguration {
     } catch (IllegalArgumentException failure) {
       throw new IllegalArgumentException("Email verification key must be Base64");
     }
-    return new EmailVerificationService(issuer, store, sender, new HmacVerificationCode(secret), clock);
+    return new EmailVerificationService(
+        issuer, store, sender, new HmacVerificationCode(secret), clock);
   }
 
   @Bean

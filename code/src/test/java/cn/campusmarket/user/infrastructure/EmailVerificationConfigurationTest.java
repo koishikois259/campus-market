@@ -23,12 +23,9 @@ class EmailVerificationConfigurationTest {
         contextWith(Map.of(DOMAINS_VARIABLE, "students.example.edu, STAFF.EXAMPLE.EDU "))) {
       context.refresh();
       EmailCodeIssuer issuer = context.getBean(EmailCodeIssuer.class);
+      assertEquals("reader@staff.example.edu", issuer.prepare("Reader@STAFF.EXAMPLE.EDU").email());
       assertEquals(
-          "reader@staff.example.edu",
-          issuer.prepare("Reader@STAFF.EXAMPLE.EDU").email());
-      assertEquals(
-          "reader@students.example.edu",
-          issuer.prepare("reader@students.example.edu").email());
+          "reader@students.example.edu", issuer.prepare("reader@students.example.edu").email());
     }
   }
 

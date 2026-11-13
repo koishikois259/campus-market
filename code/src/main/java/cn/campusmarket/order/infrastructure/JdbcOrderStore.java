@@ -29,20 +29,32 @@ public class JdbcOrderStore implements OrderStore {
   @Override
   public void insert(MarketOrder order) {
     var id = order.identity();
-    jdbc.update("""
+    jdbc.update(
+        """
         INSERT INTO market_order
         (id, product_id, buyer_id, seller_id, request_id, reserved_at_utc,
          snapshot, progress, status, deadline_utc)
         VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
-        """, id.id().toString(), id.productId().toString(), id.buyerId(), id.sellerId(),
-        id.requestId().toString(), utc(id.reservedAt()), encode(order.snapshot()),
-        encode(order.progress()), order.status().name(), utc(deadline(order)));
+        """,
+        id.id().toString(),
+        id.productId().toString(),
+        id.buyerId(),
+        id.sellerId(),
+        id.requestId().toString(),
+        utc(id.reservedAt()),
+        encode(order.snapshot()),
+        encode(order.progress()),
+        order.status().name(),
+        utc(deadline(order)));
   }
 
   @Override
   public void save(MarketOrder order) {
-    jdbc.update("UPDATE market_order SET progress = ?, status = ?, deadline_utc = ? WHERE id = ?",
-        encode(order.progress()), order.status().name(), utc(deadline(order)),
+    jdbc.update(
+        "UPDATE market_order SET progress = ?, status = ?, deadline_utc = ? WHERE id = ?",
+        encode(order.progress()),
+        order.status().name(),
+        utc(deadline(order)),
         order.identity().id().toString());
   }
 
@@ -58,24 +70,36 @@ public class JdbcOrderStore implements OrderStore {
 
   @Override
   public Optional<MarketOrder> findRequest(long buyerId, UUID requestId) {
-    return one("SELECT * FROM market_order WHERE buyer_id = ? AND request_id = ?",
-        buyerId, requestId.toString());
+    return one(
+        "SELECT * FROM market_order WHERE buyer_id = ? AND request_id = ?",
+        buyerId,
+        requestId.toString());
   }
 
   @Override
   public List<MarketOrder> history(long participantId, int limit, int offset) {
-    return jdbc.query("""
+    return jdbc.query(
+        """
         SELECT * FROM market_order WHERE buyer_id = ? OR seller_id = ?
         ORDER BY reserved_at_utc DESC, id DESC LIMIT ? OFFSET ?
-        """, (row, index) -> read(row), participantId, participantId, limit, offset);
+        """,
+        (row, index) -> read(row),
+        participantId,
+        participantId,
+        limit,
+        offset);
   }
 
   @Override
   public List<UUID> due(Instant now, int limit) {
-    return jdbc.query("""
+    return jdbc.query(
+        """
         SELECT id FROM market_order WHERE deadline_utc <= ?
         ORDER BY deadline_utc, id LIMIT ?
-        """, (row, index) -> UUID.fromString(row.getString("id")), utc(now), limit);
+        """,
+        (row, index) -> UUID.fromString(row.getString("id")),
+        utc(now),
+        limit);
   }
 
   private Optional<MarketOrder> one(String sql, Object... args) {
@@ -83,12 +107,17 @@ public class JdbcOrderStore implements OrderStore {
   }
 
   private MarketOrder read(ResultSet row) throws SQLException {
-    var identity = new MarketOrder.Identity(
-        UUID.fromString(row.getString("id")), UUID.fromString(row.getString("product_id")),
-        row.getLong("buyer_id"), row.getLong("seller_id"),
-        UUID.fromString(row.getString("request_id")),
-        row.getObject("reserved_at_utc", LocalDateTime.class).toInstant(ZoneOffset.UTC));
-    return new MarketOrder(identity, decode(row.getString("snapshot"), OrderSnapshot.class),
+    var identity =
+        new MarketOrder.Identity(
+            UUID.fromString(row.getString("id")),
+            UUID.fromString(row.getString("product_id")),
+            row.getLong("buyer_id"),
+            row.getLong("seller_id"),
+            UUID.fromString(row.getString("request_id")),
+            row.getObject("reserved_at_utc", LocalDateTime.class).toInstant(ZoneOffset.UTC));
+    return new MarketOrder(
+        identity,
+        decode(row.getString("snapshot"), OrderSnapshot.class),
         decode(row.getString("progress"), MarketOrder.Progress.class));
   }
 

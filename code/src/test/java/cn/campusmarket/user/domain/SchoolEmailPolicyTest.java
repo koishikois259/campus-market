@@ -22,23 +22,25 @@ class SchoolEmailPolicyTest {
   }
 
   @ParameterizedTest
-  @ValueSource(strings = {
-    "reader@outside.edu",
-    "reader@staff.example.edu.attacker.test",
-    "reader@other.staff.example.edu"
-  })
+  @ValueSource(
+      strings = {
+        "reader@outside.edu",
+        "reader@staff.example.edu.attacker.test",
+        "reader@other.staff.example.edu"
+      })
   void requiresExactConfiguredDomain(String email) {
     assertThrows(IllegalArgumentException.class, () -> policy.normalizeAndValidate(email));
   }
 
   @ParameterizedTest
-  @ValueSource(strings = {
-    "",
-    "missing-at.staff.example.edu",
-    "first..last@staff.example.edu",
-    "reader@ staff.example.edu",
-    "reader@@staff.example.edu"
-  })
+  @ValueSource(
+      strings = {
+        "",
+        "missing-at.staff.example.edu",
+        "first..last@staff.example.edu",
+        "reader@ staff.example.edu",
+        "reader@@staff.example.edu"
+      })
   void rejectsMalformedAddresses(String email) {
     assertThrows(IllegalArgumentException.class, () -> policy.normalizeAndValidate(email));
   }

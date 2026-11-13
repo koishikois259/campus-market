@@ -17,10 +17,14 @@ public class SimulatedPaymentChannel implements PaymentChannel {
 
   @Override
   public Result execute(UUID orderId, Operation operation, BigDecimal amount) {
-    jdbc.update("""
+    jdbc.update(
+        """
         INSERT INTO simulated_fund_effect (order_id, operation, amount) VALUES (?, ?, ?)
         ON DUPLICATE KEY UPDATE operation = operation
-        """, orderId.toString(), operation.name(), amount);
+        """,
+        orderId.toString(),
+        operation.name(),
+        amount);
     return Result.SUCCEEDED;
   }
 }

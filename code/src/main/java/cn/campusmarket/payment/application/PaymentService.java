@@ -26,8 +26,14 @@ public class PaymentService {
   private final AccessPolicy access;
   private final Clock clock;
 
-  public PaymentService(OrderUpdates updates, PaymentStore payments, PaymentChannel channel,
-      ReturnFundsChannel returnFunds, UserAccountStore accounts, AccessPolicy access, Clock clock) {
+  public PaymentService(
+      OrderUpdates updates,
+      PaymentStore payments,
+      PaymentChannel channel,
+      ReturnFundsChannel returnFunds,
+      UserAccountStore accounts,
+      AccessPolicy access,
+      Clock clock) {
     this.updates = updates;
     this.payments = payments;
     this.channel = channel;
@@ -47,7 +53,8 @@ public class PaymentService {
     }
     var existing = payments.find(orderId);
     if (order.status() != MarketOrder.Status.CANCELLED
-        && existing.filter(payment -> payment.capture() == PaymentRecord.Capture.SUCCEEDED)
+        && existing
+            .filter(payment -> payment.capture() == PaymentRecord.Capture.SUCCEEDED)
             .isPresent()) {
       return existing;
     }
@@ -64,8 +71,10 @@ public class PaymentService {
   /** Only the local simulation calls this method. It is not a callback endpoint. */
   public PaymentRecord applySimulatedResult(UUID orderId, BigDecimal amount, boolean succeeded) {
     var order = updates.lock(orderId);
-    var payment = payments.find(orderId).orElseThrow(
-        () -> new IllegalStateException("No prior online payment intent"));
+    var payment =
+        payments
+            .find(orderId)
+            .orElseThrow(() -> new IllegalStateException("No prior online payment intent"));
     if (payment.amount().compareTo(amount) != 0) {
       throw new IllegalArgumentException("Payment amount does not match the order");
     }
@@ -75,8 +84,9 @@ public class PaymentService {
     var before = order.status();
     var now = clock.instant();
     boolean expired = order.expirePayment(now);
-    if (!succeeded || channel.execute(orderId, PaymentChannel.Operation.CAPTURE, amount)
-        == PaymentChannel.Result.FAILED) {
+    if (!succeeded
+        || channel.execute(orderId, PaymentChannel.Operation.CAPTURE, amount)
+            == PaymentChannel.Result.FAILED) {
       payments.capture(orderId, PaymentRecord.Capture.FAILED, null);
       if (expired) {
         updates.save(order, before);
@@ -121,7 +131,9 @@ public class PaymentService {
       throw new IllegalArgumentException("Invalid page");
     }
     return payments.failedWork(limit, offset).stream()
-        .map(payments::find).flatMap(Optional::stream).toList();
+        .map(payments::find)
+        .flatMap(Optional::stream)
+        .toList();
   }
 
   private void requireAdmin(long admin) {

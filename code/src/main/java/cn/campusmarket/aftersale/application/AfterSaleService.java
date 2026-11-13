@@ -38,9 +38,15 @@ public class AfterSaleService {
   private final AccessPolicy access;
   private final Clock clock;
 
-  public AfterSaleService(OrderUpdates updates, OrderStore orders, AfterSaleStore store,
-      AfterSaleRefunds refunds, ProductService products, UserAccountStore accounts,
-      AccessPolicy access, Clock clock) {
+  public AfterSaleService(
+      OrderUpdates updates,
+      OrderStore orders,
+      AfterSaleStore store,
+      AfterSaleRefunds refunds,
+      ProductService products,
+      UserAccountStore accounts,
+      AccessPolicy access,
+      Clock clock) {
     this.updates = updates;
     this.orders = orders;
     this.store = store;
@@ -51,8 +57,8 @@ public class AfterSaleService {
     this.clock = clock;
   }
 
-  public AfterSaleRequest submit(long buyer, UUID orderId, UUID submissionId, int quantity,
-      String reason) {
+  public AfterSaleRequest submit(
+      long buyer, UUID orderId, UUID submissionId, int quantity, String reason) {
     Objects.requireNonNull(submissionId, "Submission ID is required");
     var order = updates.lock(orderId);
     requireBuyer(buyer, order);
@@ -66,9 +72,11 @@ public class AfterSaleService {
       return previous.get();
     }
     var now = clock.instant();
-    var amount = ReturnEligibility.refundAmount(order, quantity, store.reservedQuantity(orderId), now);
-    var claim = new AfterSaleRequest.Claim(
-        UUID.randomUUID(), orderId, submissionId, quantity, amount, note, now);
+    var amount =
+        ReturnEligibility.refundAmount(order, quantity, store.reservedQuantity(orderId), now);
+    var claim =
+        new AfterSaleRequest.Claim(
+            UUID.randomUUID(), orderId, submissionId, quantity, amount, note, now);
     var request = AfterSaleRequest.submitted(claim);
     store.insert(request);
     store.append(claim.id(), new Activity(buyer, Action.SUBMITTED, note, now));
@@ -85,54 +93,69 @@ public class AfterSaleService {
     append(request, actor, Action.COMMENTED, CancellationRequest.requiredReason(note));
   }
 
-  public AfterSaleRequest reply(long seller, UUID orderId, UUID requestId, boolean approve,
-      String reason) {
+  public AfterSaleRequest reply(
+      long seller, UUID orderId, UUID requestId, boolean approve, String reason) {
     requireSeller(seller, updates.lock(orderId));
     String note = CancellationRequest.requiredReason(reason);
-    return save(load(orderId, requestId).sellerReply(approve), seller,
-        approve ? Action.SELLER_APPROVED : Action.SELLER_REJECTED, note);
+    return save(
+        load(orderId, requestId).sellerReply(approve),
+        seller,
+        approve ? Action.SELLER_APPROVED : Action.SELLER_REJECTED,
+        note);
   }
 
   public AfterSaleRequest escalate(long buyer, UUID orderId, UUID requestId, String reason) {
     requireBuyer(buyer, updates.lock(orderId));
-    return save(load(orderId, requestId).askForReview(clock.instant()), buyer, Action.ESCALATED,
+    return save(
+        load(orderId, requestId).askForReview(clock.instant()),
+        buyer,
+        Action.ESCALATED,
         CancellationRequest.requiredReason(reason));
   }
 
   public AfterSaleRequest closeRejected(long buyer, UUID orderId, UUID requestId) {
     requireBuyer(buyer, updates.lock(orderId));
-    return save(load(orderId, requestId).closeRejectedRequest(), buyer, Action.CLOSED_BY_BUYER,
-        null);
+    return save(
+        load(orderId, requestId).closeRejectedRequest(), buyer, Action.CLOSED_BY_BUYER, null);
   }
 
-  public AfterSaleRequest decide(long admin, UUID orderId, UUID requestId, boolean approve,
-      String reason) {
+  public AfterSaleRequest decide(
+      long admin, UUID orderId, UUID requestId, boolean approve, String reason) {
     requireAdmin(admin);
     updates.lock(orderId);
-    return save(load(orderId, requestId).resolveReview(approve), admin,
+    return save(
+        load(orderId, requestId).resolveReview(approve),
+        admin,
         approve ? Action.REVIEW_APPROVED : Action.REVIEW_DENIED,
         CancellationRequest.requiredReason(reason));
   }
 
   public AfterSaleRequest recordReturn(long buyer, UUID orderId, UUID requestId, String details) {
     requireBuyer(buyer, updates.lock(orderId));
-    return save(load(orderId, requestId).registerReturn(), buyer, Action.RETURN_RECORDED,
+    return save(
+        load(orderId, requestId).registerReturn(),
+        buyer,
+        Action.RETURN_RECORDED,
         CancellationRequest.requiredReason(details));
   }
 
-  public AfterSaleRequest inspect(long seller, UUID orderId, UUID requestId, boolean accepted,
-      String details) {
+  public AfterSaleRequest inspect(
+      long seller, UUID orderId, UUID requestId, boolean accepted, String details) {
     requireSeller(seller, updates.lock(orderId));
-    return save(load(orderId, requestId).inspect(accepted), seller,
+    return save(
+        load(orderId, requestId).inspect(accepted),
+        seller,
         accepted ? Action.INSPECTION_PASSED : Action.INSPECTION_EXCEPTION,
         CancellationRequest.requiredReason(details));
   }
 
-  public AfterSaleRequest resolveInspectionException(long admin, UUID orderId, UUID requestId,
-      boolean reopenInspection, String decision) {
+  public AfterSaleRequest resolveInspectionException(
+      long admin, UUID orderId, UUID requestId, boolean reopenInspection, String decision) {
     requireAdmin(admin);
     updates.lock(orderId);
-    return save(load(orderId, requestId).resolveReturnException(reopenInspection), admin,
+    return save(
+        load(orderId, requestId).resolveReturnException(reopenInspection),
+        admin,
         reopenInspection ? Action.INSPECTION_REOPENED : Action.RETURN_DENIED,
         CancellationRequest.requiredReason(decision));
   }
@@ -161,7 +184,10 @@ public class AfterSaleService {
     requireRefunding(request);
     var result = refunds.recordSellerReturn(order, requestId, request.claim().amount());
     if (result == PaymentChannel.Result.FAILED) {
-      return save(request.refundFailed("SELLER_RETURN_FAILED"), seller, Action.REFUND_FAILED,
+      return save(
+          request.refundFailed("SELLER_RETURN_FAILED"),
+          seller,
+          Action.REFUND_FAILED,
           "Simulated seller return failed");
     }
     return save(request.sellerFundsReturned(), seller, Action.SELLER_RETURN_CONFIRMED, null);
@@ -191,13 +217,20 @@ public class AfterSaleService {
     }
     return switch (refunds.refund(order, requestId, request.claim().amount())) {
       case AWAITING_SELLER_FUNDS -> request;
-      case FAILED -> save(request.refundFailed("ONLINE_REFUND_FAILED"), actor,
-          Action.REFUND_FAILED, "Simulated refund failed");
-      case SUCCEEDED -> save(request.refunded(clock.instant()), actor, Action.REFUNDED_ONLINE, null);
+      case FAILED ->
+          save(
+              request.refundFailed("ONLINE_REFUND_FAILED"),
+              actor,
+              Action.REFUND_FAILED,
+              "Simulated refund failed");
+      case SUCCEEDED ->
+          save(request.refunded(clock.instant()), actor, Action.REFUNDED_ONLINE, null);
     };
   }
 
-  /** Creates one new draft with the returned quantity. The ordinary product review still applies. */
+  /**
+   * Creates one new draft with the returned quantity. The ordinary product review still applies.
+   */
   public UUID prepareRelistDraft(long seller, UUID orderId, UUID requestId) {
     var order = updates.lock(orderId);
     requireSeller(seller, order);
@@ -210,8 +243,16 @@ public class AfterSaleService {
       return previous.get();
     }
     var snapshot = order.snapshot();
-    var details = new ProductDetails(snapshot.title(), null, null, null, null, List.of(),
-        request.claim().quantity(), snapshot.terms());
+    var details =
+        new ProductDetails(
+            snapshot.title(),
+            null,
+            null,
+            null,
+            null,
+            List.of(),
+            request.claim().quantity(),
+            snapshot.terms());
     var draft = products.createReturnedDraft(seller, details);
     store.linkRelistDraft(requestId, draft.id());
     append(request, seller, Action.RELIST_DRAFT_CREATED, draft.id().toString());
@@ -252,7 +293,8 @@ public class AfterSaleService {
   }
 
   private AfterSaleRequest load(UUID orderId, UUID requestId) {
-    return store.find(orderId, requestId)
+    return store
+        .find(orderId, requestId)
         .orElseThrow(() -> new NoSuchElementException("After-sale request does not exist"));
   }
 
@@ -267,7 +309,8 @@ public class AfterSaleService {
   }
 
   private void requireReader(long actor, UUID orderId) {
-    var order = orders.find(orderId).orElseThrow(() -> new NoSuchElementException("Order not found"));
+    var order =
+        orders.find(orderId).orElseThrow(() -> new NoSuchElementException("Order not found"));
     if (!access.canAdminister(accounts.findById(actor))) {
       requireParticipant(actor, order);
     }

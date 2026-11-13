@@ -18,9 +18,11 @@ public class AccountSignInService {
   @Transactional
   public SignInResult signInOrRegister(String rawEmail, String submittedCode) {
     var attempt = verification.verifyWithinTransaction(rawEmail, submittedCode);
-    var account = attempt.result()
-        .filter(result -> result == EmailVerification.Result.VERIFIED)
-        .map(result -> accounts.findOrCreateVerifiedAccount(attempt.email()));
+    var account =
+        attempt
+            .result()
+            .filter(result -> result == EmailVerification.Result.VERIFIED)
+            .map(result -> accounts.findOrCreateVerifiedAccount(attempt.email()));
     return new SignInResult(attempt.result(), account);
   }
 

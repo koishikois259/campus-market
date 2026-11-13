@@ -40,7 +40,8 @@ public record ProductDetails(
       throw new IllegalArgumentException("Available quantity must be positive when submitting");
     }
     if (condition == Condition.SECOND_HAND && (wearNotes == null || images.isEmpty())) {
-      throw new IllegalArgumentException("Second-hand items need wear notes and at least one image");
+      throw new IllegalArgumentException(
+          "Second-hand items need wear notes and at least one image");
     }
     terms.requirePublishable();
   }
@@ -56,5 +57,8 @@ public record ProductDetails(
     return trimmed;
   }
 
-  public enum Condition { NEW_UNUSED, SECOND_HAND }
+  public enum Condition {
+    NEW_UNUSED,
+    SECOND_HAND
+  }
 }

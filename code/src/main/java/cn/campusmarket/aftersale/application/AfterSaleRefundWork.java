@@ -20,7 +20,9 @@ public class AfterSaleRefundWork {
       throw new IllegalArgumentException("Invalid batch size");
     }
     return store.pendingOnlineRefunds(limit).stream()
-        .map(request -> service.processSimulatedRefund(request.claim().orderId(), request.claim().id()))
+        .map(
+            request ->
+                service.processSimulatedRefund(request.claim().orderId(), request.claim().id()))
         .toList();
   }
 }

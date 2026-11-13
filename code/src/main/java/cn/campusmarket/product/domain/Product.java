@@ -14,8 +14,13 @@ public final class Product {
   private ProductDetails details;
 
   private Product(
-      UUID id, long sellerId, long version, Status status, ProductDetails details,
-      int activeTradeCount, Integer relistRemainingLimit) {
+      UUID id,
+      long sellerId,
+      long version,
+      Status status,
+      ProductDetails details,
+      int activeTradeCount,
+      Integer relistRemainingLimit) {
     this.id = Objects.requireNonNull(id, "Product ID is required");
     this.sellerId = sellerId;
     this.version = version;
@@ -38,12 +43,18 @@ public final class Product {
 
   /** Reconstitutes a stored row, including active trades read under the same product lock. */
   public static Product restore(
-      UUID id, long sellerId, long version, Status status, ProductDetails details,
-      int activeTradeCount, Integer relistRemainingLimit) {
+      UUID id,
+      long sellerId,
+      long version,
+      Status status,
+      ProductDetails details,
+      int activeTradeCount,
+      Integer relistRemainingLimit) {
     if (version < 1 || activeTradeCount < 0) {
       throw new IllegalArgumentException("Invalid stored product");
     }
-    return new Product(id, sellerId, version, status, details, activeTradeCount, relistRemainingLimit);
+    return new Product(
+        id, sellerId, version, status, details, activeTradeCount, relistRemainingLimit);
   }
 
   public void revise(long expectedVersion, ProductDetails replacement) {
@@ -53,7 +64,8 @@ public final class Product {
     }
     requireNoActiveTrades();
     Objects.requireNonNull(replacement, "Product details are required");
-    if (relistRemainingLimit != null && replacement.availableQuantity() != null
+    if (relistRemainingLimit != null
+        && replacement.availableQuantity() != null
         && replacement.availableQuantity() > relistRemainingLimit) {
       throw new IllegalArgumentException("Quantity exceeds the remaining returned units");
     }
@@ -76,8 +88,8 @@ public final class Product {
     if (status != Status.PENDING_REVIEW) {
       throw new IllegalStateException("Only a pending product may be reviewed");
     }
-    changeStatus(decision.outcome() == ReviewDecision.Outcome.APPROVED
-        ? Status.PUBLISHED : Status.DRAFT);
+    changeStatus(
+        decision.outcome() == ReviewDecision.Outcome.APPROVED ? Status.PUBLISHED : Status.DRAFT);
   }
 
   public void withdraw(long expectedVersion) {
@@ -106,9 +118,16 @@ public final class Product {
   }
 
   private void changeInventory(int delta, int tradeCount) {
-    details = new ProductDetails(details.title(), details.description(), details.category(),
-        details.condition(), details.wearNotes(), details.images(),
-        Math.addExact(details.availableQuantity(), delta), details.terms());
+    details =
+        new ProductDetails(
+            details.title(),
+            details.description(),
+            details.category(),
+            details.condition(),
+            details.wearNotes(),
+            details.images(),
+            Math.addExact(details.availableQuantity(), delta),
+            details.terms());
     activeTradeCount = tradeCount;
     if (relistRemainingLimit != null) {
       relistRemainingLimit = Math.addExact(relistRemainingLimit, delta);
@@ -132,19 +151,38 @@ public final class Product {
     version++;
   }
 
-  public UUID id() { return id; }
+  public UUID id() {
+    return id;
+  }
 
-  public long sellerId() { return sellerId; }
+  public long sellerId() {
+    return sellerId;
+  }
 
-  public long version() { return version; }
+  public long version() {
+    return version;
+  }
 
-  public Status status() { return status; }
+  public Status status() {
+    return status;
+  }
 
-  public ProductDetails details() { return details; }
+  public ProductDetails details() {
+    return details;
+  }
 
-  public int activeTradeCount() { return activeTradeCount; }
+  public int activeTradeCount() {
+    return activeTradeCount;
+  }
 
-  public Integer relistRemainingLimit() { return relistRemainingLimit; }
+  public Integer relistRemainingLimit() {
+    return relistRemainingLimit;
+  }
 
-  public enum Status { DRAFT, PENDING_REVIEW, PUBLISHED, WITHDRAWN }
+  public enum Status {
+    DRAFT,
+    PENDING_REVIEW,
+    PUBLISHED,
+    WITHDRAWN
+  }
 }

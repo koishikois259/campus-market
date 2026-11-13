@@ -46,13 +46,19 @@ public class EmailVerificationService {
   /** The caller keeps the challenge update and subsequent account write in one transaction. */
   VerificationAttempt verifyWithinTransaction(String rawEmail, String submittedCode) {
     String email = issuer.normalizeRecipient(rawEmail);
-    var result = store.findChallengeForUpdate(email).map(challenge -> {
-      EmailVerification state = challenge.state();
-      var outcome = state.recordAttempt(
-          clock.instant(), codes.matches(email, submittedCode, challenge.codeMac()));
-      store.saveAttempt(email, state);
-      return outcome;
-    });
+    var result =
+        store
+            .findChallengeForUpdate(email)
+            .map(
+                challenge -> {
+                  EmailVerification state = challenge.state();
+                  var outcome =
+                      state.recordAttempt(
+                          clock.instant(),
+                          codes.matches(email, submittedCode, challenge.codeMac()));
+                  store.saveAttempt(email, state);
+                  return outcome;
+                });
     return new VerificationAttempt(email, result);
   }
 

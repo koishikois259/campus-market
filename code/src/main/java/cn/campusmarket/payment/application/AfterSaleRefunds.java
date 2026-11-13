@@ -13,7 +13,11 @@ import org.springframework.transaction.annotation.Transactional;
 @Component
 @Transactional(propagation = Propagation.MANDATORY)
 public class AfterSaleRefunds {
-  public enum Outcome { AWAITING_SELLER_FUNDS, FAILED, SUCCEEDED }
+  public enum Outcome {
+    AWAITING_SELLER_FUNDS,
+    FAILED,
+    SUCCEEDED
+  }
 
   private final PaymentStore payments;
   private final ReturnFundsChannel funds;
@@ -29,8 +33,8 @@ public class AfterSaleRefunds {
     if (payment.settlement() != PaymentRecord.Work.SUCCEEDED) {
       throw new IllegalStateException("Seller funds are only needed after settlement");
     }
-    return funds.execute(order.identity().id(), requestId, ReturnFundsChannel.Operation.SELLER_RETURN,
-        amount);
+    return funds.execute(
+        order.identity().id(), requestId, ReturnFundsChannel.Operation.SELLER_RETURN, amount);
   }
 
   public boolean sellerReturnRecorded(UUID orderId, UUID requestId) {
@@ -46,7 +50,8 @@ public class AfterSaleRefunds {
     if (funds.totalRefunded(id).add(amount).compareTo(payment.amount()) > 0) {
       throw new IllegalStateException("Total refund exceeds the original online payment");
     }
-    if (payment.settlement() == PaymentRecord.Work.SUCCEEDED && !sellerReturnRecorded(id, requestId)) {
+    if (payment.settlement() == PaymentRecord.Work.SUCCEEDED
+        && !sellerReturnRecorded(id, requestId)) {
       return Outcome.AWAITING_SELLER_FUNDS;
     }
     var result = funds.execute(id, requestId, ReturnFundsChannel.Operation.REFUND, amount);
@@ -55,7 +60,8 @@ public class AfterSaleRefunds {
 
   private PaymentRecord requireOnlineCapture(MarketOrder order, BigDecimal amount) {
     if (order.status() != MarketOrder.Status.COMPLETED
-        || order.paymentMethod() != TradeTerms.Payment.ONLINE || amount.signum() <= 0) {
+        || order.paymentMethod() != TradeTerms.Payment.ONLINE
+        || amount.signum() <= 0) {
       throw new IllegalStateException("An online completed sale is required");
     }
     var payment = payments.find(order.identity().id()).orElseThrow();

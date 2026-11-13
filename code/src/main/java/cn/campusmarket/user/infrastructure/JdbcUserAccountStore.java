@@ -10,18 +10,21 @@ import org.springframework.stereotype.Repository;
 
 @Repository
 public class JdbcUserAccountStore implements UserAccountStore {
-  private static final String CREATE_IF_ABSENT = """
+  private static final String CREATE_IF_ABSENT =
+      """
       INSERT INTO market_user (email, email_verified_at)
       VALUES (?, CURRENT_TIMESTAMP(6))
       ON DUPLICATE KEY UPDATE email = email
       """;
-  private static final String SELECT_ACCOUNT = """
+  private static final String SELECT_ACCOUNT =
+      """
       SELECT u.id, u.email, r.role_name
       FROM market_user u
       LEFT JOIN market_user_role r ON u.id = r.user_id
       WHERE
       """;
-  private static final String GRANT_DELIVERY = """
+  private static final String GRANT_DELIVERY =
+      """
       INSERT INTO market_user_role (user_id, role_name) VALUES (?, ?)
       ON DUPLICATE KEY UPDATE role_name = role_name
       """;
@@ -51,20 +54,23 @@ public class JdbcUserAccountStore implements UserAccountStore {
   }
 
   private Optional<UserAccount> findAccount(String sql, Object searchValue) {
-    return jdbc.query(sql, rows -> {
-      if (!rows.next()) {
-        return Optional.empty();
-      }
-      long id = rows.getLong("id");
-      String email = rows.getString("email");
-      var platformRoles = EnumSet.noneOf(UserRole.class);
-      do {
-        String roleName = rows.getString("role_name");
-        if (roleName != null) {
-          platformRoles.add(UserRole.valueOf(roleName));
-        }
-      } while (rows.next());
-      return Optional.of(new UserAccount(id, email, platformRoles));
-    }, searchValue);
+    return jdbc.query(
+        sql,
+        rows -> {
+          if (!rows.next()) {
+            return Optional.empty();
+          }
+          long id = rows.getLong("id");
+          String email = rows.getString("email");
+          var platformRoles = EnumSet.noneOf(UserRole.class);
+          do {
+            String roleName = rows.getString("role_name");
+            if (roleName != null) {
+              platformRoles.add(UserRole.valueOf(roleName));
+            }
+          } while (rows.next());
+          return Optional.of(new UserAccount(id, email, platformRoles));
+        },
+        searchValue);
   }
 }

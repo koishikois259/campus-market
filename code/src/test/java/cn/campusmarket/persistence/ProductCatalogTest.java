@@ -45,12 +45,13 @@ class ProductCatalogTest {
 
   @BeforeEach
   void startApplication() {
-    app = new SpringApplicationBuilder(CampusMarketApplication.class)
-        .web(WebApplicationType.NONE)
-        .run(
-            "--spring.datasource.url=" + System.getenv("CAMPUS_MARKET_TEST_DB_URL"),
-            "--spring.datasource.username=${CAMPUS_MARKET_TEST_DB_USER}",
-            "--spring.datasource.password=${CAMPUS_MARKET_TEST_DB_PASSWORD}");
+    app =
+        new SpringApplicationBuilder(CampusMarketApplication.class)
+            .web(WebApplicationType.NONE)
+            .run(
+                "--spring.datasource.url=" + System.getenv("CAMPUS_MARKET_TEST_DB_URL"),
+                "--spring.datasource.username=${CAMPUS_MARKET_TEST_DB_USER}",
+                "--spring.datasource.password=${CAMPUS_MARKET_TEST_DB_PASSWORD}");
     jdbc = app.getBean(JdbcTemplate.class);
     commands = app.getBean(ProductService.class);
     catalog = app.getBean(ProductCatalog.class);
@@ -80,34 +81,45 @@ class ProductCatalogTest {
   @Test
   void savesIncompleteDraftAndKeepsRejectionHistoryAcrossResubmission() {
     Product draft = createDraft(seller, ProductDetails.empty());
-    assertEquals(ProductDetails.empty(), catalog.find(OptionalLong.of(seller), draft.id())
-        .orElseThrow().details());
-    assertThrows(IllegalArgumentException.class,
+    assertEquals(
+        ProductDetails.empty(),
+        catalog.find(OptionalLong.of(seller), draft.id()).orElseThrow().details());
+    assertThrows(
+        IllegalArgumentException.class,
         () -> commands.submitForReview(seller, draft.id(), draft.version()));
 
     var initial = sale("Book", "Books", "20");
     var revised = commands.revise(seller, draft.id(), draft.version(), initial);
     var pending = commands.submitForReview(seller, draft.id(), revised.version());
-    assertThrows(SecurityException.class,
+    assertThrows(
+        SecurityException.class,
         () -> commands.review(seller, draft.id(), pending.version(), ReviewDecision.approval()));
     assertTrue(catalog.find(OptionalLong.empty(), draft.id()).isEmpty());
-    assertEquals(Product.Status.PENDING_REVIEW,
+    assertEquals(
+        Product.Status.PENDING_REVIEW,
         catalog.find(OptionalLong.of(admin), draft.id()).orElseThrow().status());
 
     var rejection = ReviewDecision.rejection("Explain the wear on the cover");
     var rejected = commands.review(admin, draft.id(), pending.version(), rejection);
     assertEquals(Product.Status.DRAFT, rejected.status());
-    var corrected = new ProductDetails(
-        "Book", "Used last term", "Books", ProductDetails.Condition.SECOND_HAND,
-        "Small scratch on cover", List.of(new ProductImage("cover.png", "image/png", 100)),
-        2, initial.terms());
+    var corrected =
+        new ProductDetails(
+            "Book",
+            "Used last term",
+            "Books",
+            ProductDetails.Condition.SECOND_HAND,
+            "Small scratch on cover",
+            List.of(new ProductImage("cover.png", "image/png", 100)),
+            2,
+            initial.terms());
     var edited = commands.revise(seller, draft.id(), rejected.version(), corrected);
     var approved = approve(seller, edited);
     assertEquals(Product.Status.PUBLISHED, approved.status());
     assertEquals(corrected, catalog.find(OptionalLong.empty(), draft.id()).orElseThrow().details());
-    var decisions = catalog.reviewHistory(seller, draft.id()).stream()
-        .map(ProductStore.ReviewEntry::decision)
-        .toList();
+    var decisions =
+        catalog.reviewHistory(seller, draft.id()).stream()
+            .map(ProductStore.ReviewEntry::decision)
+            .toList();
     assertEquals(List.of(rejection, ReviewDecision.approval()), decisions);
     assertThrows(SecurityException.class, () -> catalog.reviewHistory(buyer, draft.id()));
   }
@@ -116,29 +128,41 @@ class ProductCatalogTest {
   void rejectsForeignStaleAndActiveTradeChangesAndRequiresReapprovalAfterEditing() {
     var published = approve(seller, createDraft(seller, sale("Bag", "Other", "30")));
     var change = sale("Bag", "Other", "35");
-    assertThrows(SecurityException.class,
+    assertThrows(
+        SecurityException.class,
         () -> commands.revise(buyer, published.id(), published.version(), change));
-    assertThrows(SecurityException.class,
+    assertThrows(
+        SecurityException.class,
         () -> commands.withdraw(admin, published.id(), published.version()));
 
     setActiveTradeCount(published.id(), 1);
-    assertThrows(IllegalStateException.class,
+    assertThrows(
+        IllegalStateException.class,
         () -> commands.revise(seller, published.id(), published.version(), change));
-    assertThrows(IllegalStateException.class,
+    assertThrows(
+        IllegalStateException.class,
         () -> commands.withdraw(seller, published.id(), published.version()));
-    assertEquals(published.version(),
+    assertEquals(
+        published.version(),
         catalog.find(OptionalLong.empty(), published.id()).orElseThrow().version());
 
     setActiveTradeCount(published.id(), 0);
     var edited = commands.revise(seller, published.id(), published.version(), change);
     assertEquals(Product.Status.DRAFT, edited.status());
     assertTrue(catalog.find(OptionalLong.empty(), published.id()).isEmpty());
-    assertThrows(IllegalStateException.class,
+    assertThrows(
+        IllegalStateException.class,
         () -> commands.submitForReview(seller, published.id(), published.version()));
 
     var republished = approve(seller, edited);
-    assertEquals(new BigDecimal("35.00"),
-        catalog.find(OptionalLong.empty(), republished.id()).orElseThrow().details().terms().unitPrice());
+    assertEquals(
+        new BigDecimal("35.00"),
+        catalog
+            .find(OptionalLong.empty(), republished.id())
+            .orElseThrow()
+            .details()
+            .terms()
+            .unitPrice());
     var withdrawn = commands.withdraw(seller, republished.id(), republished.version());
     assertEquals(Product.Status.WITHDRAWN, withdrawn.status());
     assertTrue(catalog.find(OptionalLong.empty(), withdrawn.id()).isEmpty());
@@ -150,38 +174,61 @@ class ProductCatalogTest {
     String tag = UUID.randomUUID().toString();
     String keyword = tag + "%";
     String category = "Books-" + tag;
-    var target = approve(seller, createDraft(seller, sale(keyword + " book", category, "10")));
+    final var target =
+        approve(seller, createDraft(seller, sale(keyword + " book", category, "10")));
     approve(seller, createDraft(seller, sale(keyword + " costly", category, "40")));
     approve(seller, createDraft(seller, sale(keyword + " wrong category", "Other", "10")));
     approve(seller, createDraft(seller, sale(tag + " wildcard impostor", category, "10")));
     approve(seller, createDraft(seller, gift(keyword + " gift", category)));
-    var ownDraft = createDraft(seller, sale(keyword + " my draft", category, "10"));
-    var otherDraft = createDraft(buyer, sale(keyword + " another draft", category, "10"));
+    final var ownDraft = createDraft(seller, sale(keyword + " my draft", category, "10"));
+    final var otherDraft = createDraft(buyer, sale(keyword + " another draft", category, "10"));
 
-    var query = new ProductQuery(keyword, category, BigDecimal.ZERO, new BigDecimal("15"),
-        null, TradeTerms.Type.SALE, 20, 0);
+    var query =
+        new ProductQuery(
+            keyword,
+            category,
+            BigDecimal.ZERO,
+            new BigDecimal("15"),
+            null,
+            TradeTerms.Type.SALE,
+            20,
+            0);
     var matches = catalog.search(OptionalLong.empty(), query);
     assertEquals(List.of(target.id()), matches.stream().map(ProductStore.Listing::id).toList());
     assertEquals(2, matches.get(0).availableQuantity());
     assertEquals(Product.Status.PUBLISHED, matches.get(0).status());
-    assertTrue(catalog.search(OptionalLong.empty(), new ProductQuery(keyword, category,
-        new BigDecimal("90"), null, null, null, 20, 0)).isEmpty());
-    assertThrows(IllegalArgumentException.class, () -> new ProductQuery(
-        keyword, category, BigDecimal.TEN, BigDecimal.ZERO, null, null, 20, 0));
+    assertTrue(
+        catalog
+            .search(
+                OptionalLong.empty(),
+                new ProductQuery(keyword, category, new BigDecimal("90"), null, null, null, 20, 0))
+            .isEmpty());
+    assertThrows(
+        IllegalArgumentException.class,
+        () ->
+            new ProductQuery(
+                keyword, category, BigDecimal.TEN, BigDecimal.ZERO, null, null, 20, 0));
 
     var drafts = new ProductQuery(keyword, category, null, null, Product.Status.DRAFT, null, 20, 0);
     assertTrue(catalog.search(OptionalLong.empty(), drafts).isEmpty());
     assertTrue(catalog.find(OptionalLong.of(seller), otherDraft.id()).isEmpty());
-    assertEquals(List.of(ownDraft.id()), catalog.search(OptionalLong.of(seller), drafts).stream()
-        .map(ProductStore.Listing::id).toList());
-    assertEquals(Set.of(ownDraft.id(), otherDraft.id()),
-        Set.copyOf(catalog.search(OptionalLong.of(admin), drafts).stream()
-            .map(ProductStore.Listing::id).toList()));
+    assertEquals(
+        List.of(ownDraft.id()),
+        catalog.search(OptionalLong.of(seller), drafts).stream()
+            .map(ProductStore.Listing::id)
+            .toList());
+    assertEquals(
+        Set.of(ownDraft.id(), otherDraft.id()),
+        Set.copyOf(
+            catalog.search(OptionalLong.of(admin), drafts).stream()
+                .map(ProductStore.Listing::id)
+                .toList()));
   }
 
   private long createAccount() {
     String email = UUID.randomUUID() + "@example.edu";
-    jdbc.update("INSERT INTO market_user (email, email_verified_at) VALUES (?, CURRENT_TIMESTAMP(6))",
+    jdbc.update(
+        "INSERT INTO market_user (email, email_verified_at) VALUES (?, CURRENT_TIMESTAMP(6))",
         email);
     long id = jdbc.queryForObject("SELECT id FROM market_user WHERE email = ?", Long.class, email);
     accountIds.add(id);
@@ -200,21 +247,43 @@ class ProductCatalogTest {
   }
 
   private void setActiveTradeCount(UUID id, int count) {
-    jdbc.update("UPDATE market_product SET active_trade_count = ? WHERE id = ?", count, id.toString());
+    jdbc.update(
+        "UPDATE market_product SET active_trade_count = ? WHERE id = ?", count, id.toString());
   }
 
   private static ProductDetails sale(String title, String category, String price) {
-    return new ProductDetails(title, "New item", category, ProductDetails.Condition.NEW_UNUSED,
-        null, List.of(), 2, new TradeTerms(
-            TradeTerms.Type.SALE, new BigDecimal(price), TradeTerms.AfterSale.SUPPORTED,
-            TradeTerms.Confirmation.SKIPPED, Set.of(TradeTerms.Payment.ONLINE),
+    return new ProductDetails(
+        title,
+        "New item",
+        category,
+        ProductDetails.Condition.NEW_UNUSED,
+        null,
+        List.of(),
+        2,
+        new TradeTerms(
+            TradeTerms.Type.SALE,
+            new BigDecimal(price),
+            TradeTerms.AfterSale.SUPPORTED,
+            TradeTerms.Confirmation.SKIPPED,
+            Set.of(TradeTerms.Payment.ONLINE),
             Set.of(TradeTerms.Delivery.PLATFORM)));
   }
 
   private static ProductDetails gift(String title, String category) {
-    return new ProductDetails(title, "New gift", category, ProductDetails.Condition.NEW_UNUSED,
-        null, List.of(), 1, new TradeTerms(
-            TradeTerms.Type.GIFT, BigDecimal.ZERO, null, TradeTerms.Confirmation.SKIPPED,
-            Set.of(), Set.of(TradeTerms.Delivery.MEETUP)));
+    return new ProductDetails(
+        title,
+        "New gift",
+        category,
+        ProductDetails.Condition.NEW_UNUSED,
+        null,
+        List.of(),
+        1,
+        new TradeTerms(
+            TradeTerms.Type.GIFT,
+            BigDecimal.ZERO,
+            null,
+            TradeTerms.Confirmation.SKIPPED,
+            Set.of(),
+            Set.of(TradeTerms.Delivery.MEETUP)));
   }
 }
