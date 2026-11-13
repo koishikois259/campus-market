@@ -79,4 +79,13 @@ public class JdbcPaymentStore implements PaymentStore {
         ORDER BY o.reserved_at_utc, p.order_id LIMIT ?
         """, (row, index) -> UUID.fromString(row.getString("order_id")), limit);
   }
+
+  @Override
+  public List<UUID> failedWork(int limit, int offset) {
+    return jdbc.query("""
+        SELECT p.order_id FROM order_payment p JOIN market_order o ON o.id = p.order_id
+        WHERE p.refund_state = 'FAILED' OR p.settlement_state = 'FAILED'
+        ORDER BY o.reserved_at_utc DESC, p.order_id LIMIT ? OFFSET ?
+        """, (row, index) -> UUID.fromString(row.getString("order_id")), limit, offset);
+  }
 }

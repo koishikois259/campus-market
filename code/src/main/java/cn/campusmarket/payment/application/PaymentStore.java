@@ -15,4 +15,5 @@ public interface PaymentStore {
   void requestRefund(UUID orderId, String reason);
   void finish(UUID orderId, PaymentChannel.Operation operation, PaymentChannel.Result result);
   List<UUID> pendingWork(int limit);
+  List<UUID> failedWork(int limit, int offset);
 }

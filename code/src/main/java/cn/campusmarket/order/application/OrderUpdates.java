@@ -6,6 +6,7 @@ import cn.campusmarket.product.application.ProductStore;
 import java.time.Instant;
 import java.util.NoSuchElementException;
 import java.util.UUID;
+import org.springframework.context.ApplicationEventPublisher;
 import org.springframework.stereotype.Component;
 import org.springframework.transaction.annotation.Propagation;
 import org.springframework.transaction.annotation.Transactional;
@@ -14,14 +15,19 @@ import org.springframework.transaction.annotation.Transactional;
 @Component
 @Transactional(propagation = Propagation.MANDATORY)
 public class OrderUpdates {
+  public record Cancelled(UUID orderId) {}
+
   private final OrderStore orders;
   private final ProductStore products;
   private final CancellationStore cancellations;
+  private final ApplicationEventPublisher events;
 
-  public OrderUpdates(OrderStore orders, ProductStore products, CancellationStore cancellations) {
+  public OrderUpdates(OrderStore orders, ProductStore products, CancellationStore cancellations,
+      ApplicationEventPublisher events) {
     this.orders = orders;
     this.products = products;
     this.cancellations = cancellations;
+    this.events = events;
   }
 
   public MarketOrder lock(UUID id) {
@@ -31,8 +37,7 @@ public class OrderUpdates {
   public void save(MarketOrder order, MarketOrder.Status before) {
     if (order.status() != before && order.terminal()) {
       var product = products.findForUpdate(order.identity().productId()).orElseThrow();
-      product.closeTrade(order.snapshot().quantity(),
-          order.status() == MarketOrder.Status.CANCELLED && !order.hasLeftSeller());
+      product.closeTrade(order.snapshot().quantity(), order.returnsStockOnClosure());
       products.update(product, product.version());
     }
     if (order.terminal() || order.progress().paidAt() != null || order.progress().receivedAt() != null
@@ -47,6 +52,9 @@ public class OrderUpdates {
       if (closed == null) {
         closed = order.progress().pickedUpAt();
       }
+      if (closed == null) {
+        closed = order.progress().handedOverAt();
+      }
       final Instant at = closed;
       cancellations.latest(order.identity().id())
           .filter(request -> request.decision() == CancellationRequest.Decision.PENDING)
@@ -54,5 +62,8 @@ public class OrderUpdates {
               request.id(), null, CancellationRequest.Decision.CLOSED, at));
     }
     orders.save(order);
+    if (before != MarketOrder.Status.CANCELLED && order.status() == MarketOrder.Status.CANCELLED) {
+      events.publishEvent(new Cancelled(order.identity().id()));
+    }
   }
 }

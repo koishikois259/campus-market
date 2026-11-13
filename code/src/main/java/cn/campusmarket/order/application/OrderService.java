@@ -78,14 +78,22 @@ public class OrderService {
       updates.save(order, before);
       return order;
     }
-    order.requireOrdinaryCancellation();
     String message = CancellationRequest.requiredReason(reason);
+    var previous = cancellations.latest(id);
+    if (order.isGift() && order.status() == MarketOrder.Status.CANCELLED
+        && previous.filter(request -> request.decision() == CancellationRequest.Decision.APPROVED
+            && request.requester() == actor && request.reason().equals(message)).isPresent()) {
+      return order;
+    }
+    order.requireOrdinaryCancellation();
     if (order.isGift()) {
+      cancellations.insert(id, actor, message, now);
+      var request = cancellations.latest(id).orElseThrow();
+      cancellations.answer(request.id(), null, CancellationRequest.Decision.APPROVED, now);
       order.cancelByAgreement(now, message);
       updates.save(order, before);
       return order;
     }
-    var previous = cancellations.latest(id);
     if (previous.isPresent() && previous.get().decision() == CancellationRequest.Decision.PENDING) {
       if (previous.get().requester() != actor) {
         throw new IllegalStateException("Answer the existing cancellation request");
@@ -129,6 +137,15 @@ public class OrderService {
     }
     var before = order.status();
     order.confirmReceipt(clock.instant());
+    updates.save(order, before);
+    return order;
+  }
+
+  public MarketOrder recordMeetupHandover(long seller, UUID id) {
+    var order = updates.lock(id);
+    requireSeller(seller, order);
+    var before = order.status();
+    order.recordMeetupHandover(clock.instant());
     updates.save(order, before);
     return order;
   }

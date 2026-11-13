@@ -18,7 +18,7 @@ public final class MarketOrder {
       Status status, Instant acceptedAt, TradeProposal proposal, Instant paymentStartedAt,
       Instant paidAt, Instant receivedAt, Instant closedAt, String closedReason,
       Instant pickedUpAt, Instant handedOverAt, boolean switchedToMeetup,
-      String deliveryException) {}
+      String deliveryException, boolean sellerStockUnavailable) {}
 
   private final Identity identity;
   private final OrderSnapshot snapshot;
@@ -34,6 +34,7 @@ public final class MarketOrder {
   private Instant handedOverAt;
   private boolean switchedToMeetup;
   private String deliveryException;
+  private boolean sellerStockUnavailable;
 
   public MarketOrder(Identity identity, OrderSnapshot snapshot, Progress progress) {
     this.identity = identity;
@@ -50,12 +51,13 @@ public final class MarketOrder {
     handedOverAt = progress.handedOverAt();
     switchedToMeetup = progress.switchedToMeetup();
     deliveryException = progress.deliveryException();
+    sellerStockUnavailable = progress.sellerStockUnavailable();
   }
 
   public static MarketOrder reserved(Identity identity, OrderSnapshot snapshot) {
     return new MarketOrder(identity, snapshot,
         new Progress(Status.AWAITING_SELLER, null, null, null, null, null, null, null,
-            null, null, false, null));
+            null, null, false, null, false));
   }
 
   public void accept(Instant now) {
@@ -138,7 +140,7 @@ public final class MarketOrder {
 
   public void requireOrdinaryCancellation() {
     if (terminal() || paidAt != null || receivedAt != null
-        || pickedUpAt != null || handedOverAt != null) {
+        || pickedUpAt != null || handedOverAt != null || sellerStockUnavailable) {
       throw new IllegalStateException("The order no longer allows ordinary cancellation");
     }
   }
@@ -182,6 +184,20 @@ public final class MarketOrder {
     completeIfReady(now);
   }
 
+  public void recordMeetupHandover(Instant now) {
+    if (deliveryMethod() != TradeTerms.Delivery.MEETUP) {
+      throw new IllegalStateException("The order does not use meetup delivery");
+    }
+    if (handedOverAt != null && status != Status.CANCELLED) {
+      return;
+    }
+    require(Status.AWAITING_DELIVERY);
+    if (deliveryException != null) {
+      throw new IllegalStateException("Resolve the delivery exception first");
+    }
+    handedOverAt = now;
+  }
+
   private void completeIfReady(Instant now) {
     if (receivedAt != null && (paidAt != null || isGift())) {
       status = Status.COMPLETED;
@@ -209,22 +225,24 @@ public final class MarketOrder {
     }
   }
 
-  public void recordDeliveryException(String reason) {
+  public void recordDeliveryException(String reason, boolean sellerCannotSupplyGoods) {
     require(Status.AWAITING_DELIVERY);
     if (receivedAt != null || handedOverAt != null || deliveryException != null) {
       throw new IllegalStateException("Cannot report a new delivery exception");
     }
     deliveryException = reason;
+    sellerStockUnavailable = sellerCannotSupplyGoods;
   }
 
   public void switchToMeetup(boolean goodsReturned) {
     require(Status.AWAITING_DELIVERY);
     if (deliveryMethod() != TradeTerms.Delivery.PLATFORM || deliveryException == null
-        || (pickedUpAt != null && !goodsReturned)) {
+        || ((sellerStockUnavailable || pickedUpAt != null) && !goodsReturned)) {
       throw new IllegalStateException("A failed delivery and verified return are required");
     }
     switchedToMeetup = true;
     deliveryException = null;
+    sellerStockUnavailable = false;
   }
 
   public void cancelAfterDeliveryException(Instant now, boolean goodsAccountedFor) {
@@ -256,6 +274,10 @@ public final class MarketOrder {
   public boolean terminal() { return status == Status.CANCELLED || status == Status.COMPLETED; }
   public boolean hasLeftSeller() { return pickedUpAt != null || handedOverAt != null || receivedAt != null; }
 
+  public boolean returnsStockOnClosure() {
+    return status == Status.CANCELLED && !hasLeftSeller() && !sellerStockUnavailable;
+  }
+
   private void cancel(Instant now, String reason) {
     status = Status.CANCELLED;
     closedAt = now;
@@ -277,6 +299,7 @@ public final class MarketOrder {
   public Status status() { return status; }
   public Progress progress() {
     return new Progress(status, acceptedAt, proposal, paymentStartedAt, paidAt, receivedAt,
-        closedAt, closedReason, pickedUpAt, handedOverAt, switchedToMeetup, deliveryException);
+        closedAt, closedReason, pickedUpAt, handedOverAt, switchedToMeetup, deliveryException,
+        sellerStockUnavailable);
   }
 }

@@ -8,13 +8,15 @@ import cn.campusmarket.user.application.UserAccountStore;
 import cn.campusmarket.user.domain.AccessPolicy;
 import java.math.BigDecimal;
 import java.time.Clock;
+import java.util.List;
 import java.util.Optional;
 import java.util.UUID;
 import org.springframework.stereotype.Service;
+import org.springframework.transaction.annotation.Isolation;
 import org.springframework.transaction.annotation.Transactional;
 
 @Service
-@Transactional
+@Transactional(isolation = Isolation.READ_COMMITTED)
 public class PaymentService {
   private final OrderUpdates updates;
   private final PaymentStore payments;
@@ -41,10 +43,15 @@ public class PaymentService {
       updates.save(order, before);
       return Optional.empty();
     }
+    var existing = payments.find(orderId);
+    if (order.status() != MarketOrder.Status.CANCELLED
+        && existing.filter(payment -> payment.capture() == PaymentRecord.Capture.SUCCEEDED)
+            .isPresent()) {
+      return existing;
+    }
     if (order.status() != MarketOrder.Status.AWAITING_PAYMENT) {
       throw new IllegalStateException("The order is not awaiting online payment");
     }
-    var existing = payments.find(orderId);
     if (existing.isPresent()) {
       return existing;
     }
@@ -101,10 +108,24 @@ public class PaymentService {
   }
 
   public Optional<PaymentRecord> retry(long admin, UUID orderId) {
-    if (!access.canAdminister(accounts.findById(admin))) {
-      throw new SecurityException("Only an administrator may retry funds operations");
-    }
+    requireAdmin(admin);
     return process(updates.lock(orderId), true);
+  }
+
+  @Transactional(readOnly = true)
+  public List<PaymentRecord> failedWork(long admin, int limit, int offset) {
+    requireAdmin(admin);
+    if (limit < 1 || limit > 100 || offset < 0) {
+      throw new IllegalArgumentException("Invalid page");
+    }
+    return payments.failedWork(limit, offset).stream()
+        .map(payments::find).flatMap(Optional::stream).toList();
+  }
+
+  private void requireAdmin(long admin) {
+    if (!access.canAdminister(accounts.findById(admin))) {
+      throw new SecurityException("Administrator role is required for funds operations");
+    }
   }
 
   private Optional<PaymentRecord> process(MarketOrder order, boolean retryFailed) {
