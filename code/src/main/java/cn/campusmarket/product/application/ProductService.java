@@ -10,6 +10,7 @@ import java.util.UUID;
 import java.util.function.Consumer;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
+import org.springframework.transaction.annotation.Propagation;
 
 /** Write use cases for the product lifecycle. Actor IDs come from trusted application context. */
 @Service
@@ -28,6 +29,14 @@ public class ProductService {
   public Product createDraft(long actorId, ProductDetails details) {
     requireSeller(actorId, actorId);
     Product draft = Product.draft(UUID.randomUUID(), actorId, details);
+    products.insert(draft);
+    return draft;
+  }
+
+  @Transactional(propagation = Propagation.MANDATORY)
+  public Product createReturnedDraft(long seller, ProductDetails details) {
+    requireSeller(seller, seller);
+    var draft = Product.returnedDraft(UUID.randomUUID(), seller, details);
     products.insert(draft);
     return draft;
   }

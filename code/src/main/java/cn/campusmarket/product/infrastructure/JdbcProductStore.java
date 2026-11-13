@@ -29,24 +29,27 @@ import org.springframework.stereotype.Repository;
 public class JdbcProductStore implements ProductStore {
   private static final String SELECT_PRODUCT = """
       SELECT id, seller_id, version, status, title, description, category, item_condition,
-             wear_notes, images, available_quantity, active_trade_count, trade_type, unit_price,
+             wear_notes, images, available_quantity, active_trade_count, relist_remaining_limit,
+             trade_type, unit_price,
              after_sale, confirmation_mode, payment_methods, delivery_methods
       FROM market_product WHERE id = :id
       """;
   private static final String INSERT_PRODUCT = """
       INSERT INTO market_product
         (id, seller_id, version, status, title, description, category, item_condition,
-         wear_notes, images, available_quantity, trade_type, unit_price, after_sale,
+         wear_notes, images, available_quantity, relist_remaining_limit, trade_type, unit_price, after_sale,
          confirmation_mode, payment_methods, delivery_methods)
       VALUES
         (:id, :seller, :version, :status, :title, :description, :category, :condition,
-         :wear, :images, :quantity, :type, :price, :afterSale, :confirmation, :payments, :deliveries)
+         :wear, :images, :quantity, :relistLimit, :type, :price, :afterSale, :confirmation,
+         :payments, :deliveries)
       """;
   private static final String UPDATE_PRODUCT = """
       UPDATE market_product SET
         version = :version, status = :status, title = :title, description = :description,
         category = :category, item_condition = :condition, wear_notes = :wear, images = :images,
         available_quantity = :quantity, active_trade_count = :activeTrades,
+        relist_remaining_limit = :relistLimit,
         trade_type = :type, unit_price = :price,
         after_sale = :afterSale, confirmation_mode = :confirmation,
         payment_methods = :payments, delivery_methods = :deliveries
@@ -179,7 +182,8 @@ public class JdbcProductStore implements ProductStore {
         rows.getObject("available_quantity", Integer.class), terms);
     return Product.restore(
         UUID.fromString(rows.getString("id")), rows.getLong("seller_id"), rows.getLong("version"),
-        enumValue(rows, "status", Product.Status.class), details, rows.getInt("active_trade_count"));
+        enumValue(rows, "status", Product.Status.class), details, rows.getInt("active_trade_count"),
+        rows.getObject("relist_remaining_limit", Integer.class));
   }
 
   private static Listing readListing(ResultSet rows) throws SQLException {
@@ -207,6 +211,7 @@ public class JdbcProductStore implements ProductStore {
         .addValue("images", writeJson(details.images()))
         .addValue("quantity", details.availableQuantity())
         .addValue("activeTrades", product.activeTradeCount())
+        .addValue("relistLimit", product.relistRemainingLimit())
         .addValue("type", enumName(terms.type()))
         .addValue("price", terms.unitPrice())
         .addValue("afterSale", enumName(terms.afterSale()))

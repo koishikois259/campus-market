@@ -7,6 +7,10 @@ import static org.junit.jupiter.api.Assertions.assertThrows;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
 import cn.campusmarket.CampusMarketApplication;
+import cn.campusmarket.aftersale.application.AfterSaleRefundWork;
+import cn.campusmarket.aftersale.application.AfterSaleService;
+import cn.campusmarket.aftersale.application.AfterSaleStore;
+import cn.campusmarket.aftersale.domain.AfterSaleRequest.Status;
 import cn.campusmarket.delivery.application.DeliveryService;
 import cn.campusmarket.delivery.domain.DeliveryIssue;
 import cn.campusmarket.delivery.domain.DeliveryTask;
@@ -14,8 +18,11 @@ import cn.campusmarket.order.application.OrderService;
 import cn.campusmarket.order.domain.MarketOrder;
 import cn.campusmarket.payment.application.PaymentChannel;
 import cn.campusmarket.payment.application.PaymentService;
+import cn.campusmarket.payment.application.ReturnFundsChannel;
 import cn.campusmarket.payment.domain.PaymentRecord;
 import cn.campusmarket.payment.infrastructure.SimulatedPaymentChannel;
+import cn.campusmarket.payment.infrastructure.SimulatedReturnFundsChannel;
+import cn.campusmarket.product.application.ProductCatalog;
 import cn.campusmarket.product.application.ProductService;
 import cn.campusmarket.product.application.ProductStore;
 import cn.campusmarket.product.domain.Product;
@@ -34,6 +41,7 @@ import java.util.HashMap;
 import java.util.List;
 import java.util.Map;
 import java.util.Optional;
+import java.util.OptionalLong;
 import java.util.Set;
 import java.util.UUID;
 import java.util.concurrent.CountDownLatch;
@@ -66,6 +74,8 @@ class TradeFlowTest {
   private long courier;
   private long anotherCourier;
   private final AtomicReference<PaymentChannel.Operation> failNext = new AtomicReference<>();
+  private final AtomicReference<ReturnFundsChannel.Operation> failNextReturn =
+      new AtomicReference<>();
 
   @BeforeEach
   void start() {
@@ -90,6 +100,9 @@ class TradeFlowTest {
                   ? PaymentChannel.Result.FAILED
                   : context.getBean(SimulatedPaymentChannel.class).execute(order, operation, amount),
               bean -> bean.setPrimary(true));
+          context.registerBean("controlledReturnChannel", ReturnFundsChannel.class,
+              () -> new TestReturnFunds(context.getBean(SimulatedReturnFundsChannel.class)),
+              bean -> bean.setPrimary(true));
         })
         .run("--spring.datasource.url=" + System.getenv("CAMPUS_MARKET_TEST_DB_URL"),
             "--spring.datasource.username=${CAMPUS_MARKET_TEST_DB_USER}",
@@ -103,6 +116,18 @@ class TradeFlowTest {
       try {
         for (UUID product : products) {
           String id = product.toString();
+          sql.update("""
+              DELETE f FROM simulated_return_fund_effect f
+              JOIN market_order o ON o.id = f.order_id WHERE o.product_id = ?
+              """, id);
+          sql.update("""
+              DELETE a FROM after_sale_activity a JOIN after_sale_request r ON r.id = a.request_id
+              JOIN market_order o ON o.id = r.order_id WHERE o.product_id = ?
+              """, id);
+          sql.update("""
+              DELETE r FROM after_sale_request r JOIN market_order o ON o.id = r.order_id
+              WHERE o.product_id = ?
+              """, id);
           sql.update("""
               DELETE t FROM delivery_task t JOIN market_order o ON o.id = t.order_id
               WHERE o.product_id = ?
@@ -132,6 +157,215 @@ class TradeFlowTest {
         app.close();
       }
     }
+  }
+
+  @Test
+  void returnWindowUsesReceiptTimeAndTheOriginalAfterSaleDeclaration() {
+    Product item = publish(3, false, TradeTerms.Confirmation.SKIPPED);
+    UUID order = completedOffline(item, 3);
+    assertThrows(SecurityException.class,
+        () -> afterSale().submit(seller, order, UUID.randomUUID(), 1, "Wrong buyer"));
+    var initial = afterSale().submit(buyer, order, UUID.randomUUID(), 1, "Within window");
+    clock.advance(Duration.ofHours(168));
+    var deadline = afterSale().submit(buyer, order, UUID.randomUUID(), 1, "At deadline");
+    assertEquals(new BigDecimal("10.00"), deadline.claim().amount());
+    clock.advance(Duration.ofSeconds(1));
+    assertThrows(IllegalStateException.class,
+        () -> afterSale().submit(buyer, order, UUID.randomUUID(), 1, "Too late"));
+    assertEquals(initial, afterSale().submit(buyer, order, initial.claim().submissionId(), 1,
+        "Within window"));
+    assertThrows(IllegalArgumentException.class, () -> afterSale().submit(
+        buyer, order, initial.claim().submissionId(), 2, "Within window"));
+    assertThrows(SecurityException.class, () -> afterSale().forOrder(courier, order));
+
+    Product unsupported = publish(1, false, TradeTerms.Confirmation.SKIPPED,
+        TradeTerms.AfterSale.UNSUPPORTED);
+    UUID unsupportedOrder = completedOffline(unsupported, 1);
+    assertThrows(IllegalStateException.class, () -> afterSale().submit(
+        buyer, unsupportedOrder, UUID.randomUUID(), 1, "No policy"));
+    Product gift = publish(1, true, TradeTerms.Confirmation.SKIPPED);
+    UUID giftOrder = reserveAndAccept(gift, new TradeTerms.Option(
+        Optional.empty(), TradeTerms.Delivery.MEETUP));
+    orders().confirmReceipt(buyer, giftOrder);
+    assertThrows(IllegalStateException.class, () -> afterSale().submit(
+        buyer, giftOrder, UUID.randomUUID(), 1, "Gift"));
+  }
+
+  @Test
+  void simultaneousReturnClaimsCannotReserveMoreThanPurchased() throws Exception {
+    var item = publish(3, false, TradeTerms.Confirmation.SKIPPED);
+    UUID order = completedOffline(item, 3);
+    var start = new CountDownLatch(1);
+    var pool = Executors.newFixedThreadPool(2);
+    try {
+      Future<Boolean> first = pool.submit(() -> tryClaim(start, order));
+      Future<Boolean> second = pool.submit(() -> tryClaim(start, order));
+      start.countDown();
+      assertTrue(first.get(10, TimeUnit.SECONDS) ^ second.get(10, TimeUnit.SECONDS));
+      var winner = afterSale().forOrder(buyer, order).get(0);
+      assertEquals(2, winner.claim().quantity());
+      afterSale().reply(seller, order, winner.claim().id(), false, "Seller rejects");
+      afterSale().escalate(buyer, order, winner.claim().id(), "Please review");
+      afterSale().decide(admin, order, winner.claim().id(), false, "Claim denied");
+      assertEquals(3, afterSale().submit(buyer, order, UUID.randomUUID(), 3,
+          "Capacity released").claim().quantity());
+    } finally {
+      pool.shutdownNow();
+      assertTrue(pool.awaitTermination(10, TimeUnit.SECONDS));
+    }
+  }
+
+  @Test
+  void overdueReplyOnlyAllowsEscalationAndInspectionFailureNeedsAdminDecision() {
+    var item = publish(1, false, TradeTerms.Confirmation.SKIPPED);
+    UUID order = completedOffline(item, 1);
+    var request = afterSale().submit(buyer, order, UUID.randomUUID(), 1, "Wrong edition");
+    UUID id = request.claim().id();
+    clock.advance(Duration.ofHours(48).minusSeconds(1));
+    assertThrows(IllegalStateException.class,
+        () -> afterSale().escalate(buyer, order, id, "Too soon"));
+    clock.advance(Duration.ofSeconds(1));
+    assertTrue(afterSale().overdueSellerReplies(admin, 100, 0).stream()
+        .anyMatch(overdue -> overdue.claim().id().equals(id)));
+    assertEquals(Status.AWAITING_SELLER, afterSale().forOrder(buyer, order).get(0).status());
+    assertEquals(Status.ADMIN_REVIEW, afterSale().escalate(buyer, order, id, "No reply").status());
+    assertThrows(SecurityException.class, () -> afterSale().decide(buyer, order, id, true, "Approve"));
+    afterSale().addEvidence(seller, order, id, "Edition printed on receipt");
+    afterSale().decide(admin, order, id, true, "Approve after review");
+    assertThrows(IllegalStateException.class, () -> afterSale().confirmOfflineRefund(buyer, order, id));
+    afterSale().recordReturn(buyer, order, id, "Handed back in person");
+    assertEquals(Status.RETURN_EXCEPTION,
+        afterSale().inspect(seller, order, id, false, "Damaged").status());
+    assertThrows(IllegalStateException.class, () -> afterSale().confirmOfflineRefund(buyer, order, id));
+    afterSale().resolveInspectionException(admin, order, id, false, "Damage verified");
+    assertEquals(Status.DENIED, afterSale().forOrder(buyer, order).get(0).status());
+    assertEquals(MarketOrder.Status.COMPLETED, orders().find(buyer, order).status());
+    assertEquals(0, stock(item).details().availableQuantity());
+  }
+
+  @Test
+  void offlineRefundRequiresBuyerAndReturnedUnitsRequireProductReview() {
+    var item = publish(2, false, TradeTerms.Confirmation.SKIPPED);
+    UUID order = completedOffline(item, 2);
+    UUID id = acceptedReturn(order, 1);
+    assertThrows(SecurityException.class, () -> afterSale().confirmOfflineRefund(seller, order, id));
+    assertThrows(IllegalStateException.class, () -> afterSale().prepareRelistDraft(seller, order, id));
+    for (int index = 0; index < 10; index++) {
+      assertEquals(Status.REFUNDED, afterSale().confirmOfflineRefund(buyer, order, id).status());
+    }
+    assertEquals(1, countActions(order, id, AfterSaleStore.Action.REFUNDED_OFFLINE));
+    assertEquals(0, returnEffects(order, "REFUND"));
+    UUID draft = afterSale().prepareRelistDraft(seller, order, id);
+    products.add(draft);
+    assertEquals(draft, afterSale().prepareRelistDraft(seller, order, id));
+    var catalog = app.getBean(ProductCatalog.class);
+    assertTrue(catalog.find(OptionalLong.empty(), draft).isEmpty());
+    var initial = catalog.find(OptionalLong.of(seller), draft).orElseThrow();
+    var productsService = app.getBean(ProductService.class);
+    assertThrows(IllegalArgumentException.class, () ->
+        productsService.revise(seller, draft, initial.version(), item.details()));
+    var revised = productsService.revise(seller, draft, initial.version(), new ProductDetails(
+        "Returned book", "Reviewed condition", "Books", ProductDetails.Condition.NEW_UNUSED,
+        null, List.of(), 1, item.details().terms()));
+    var pending = productsService.submitForReview(seller, draft, revised.version());
+    assertTrue(catalog.find(OptionalLong.empty(), draft).isEmpty());
+    productsService.review(admin, draft, pending.version(), ReviewDecision.approval());
+    assertEquals(1, catalog.find(OptionalLong.empty(), draft).orElseThrow().details().availableQuantity());
+    assertEquals(0, stock(item).details().availableQuantity());
+  }
+
+  @Test
+  void onlineRefundsUseHeldFundsThenWaitForSellerFundsAfterNetSettlement() {
+    var item = publish(3, false, TradeTerms.Confirmation.SKIPPED);
+    UUID order = completedOnline(item, 3);
+    UUID first = acceptedReturn(order, 1);
+    app.getBean(AfterSaleRefundWork.class).processPending(100);
+    assertEquals(Status.REFUNDED, afterSale().forOrder(buyer, order).get(0).status());
+    payments().processPending(order);
+    assertEquals(new BigDecimal("20.00"), sql.queryForObject("""
+        SELECT amount FROM simulated_fund_effect WHERE order_id = ? AND operation = 'SETTLE'
+        """, BigDecimal.class, order.toString()));
+
+    UUID second = acceptedReturn(order, 2);
+    assertEquals(Status.REFUNDING, afterSale().processSimulatedRefund(order, second).status());
+    assertEquals(1, returnEffects(order, "REFUND"));
+    assertThrows(SecurityException.class,
+        () -> afterSale().confirmSimulatedSellerFunds(buyer, order, second));
+    afterSale().confirmSimulatedSellerFunds(seller, order, second);
+    afterSale().confirmSimulatedSellerFunds(seller, order, second);
+    failNextReturn.set(ReturnFundsChannel.Operation.REFUND);
+    assertEquals("ONLINE_REFUND_FAILED",
+        afterSale().processSimulatedRefund(order, second).refundFailure());
+    assertTrue(afterSale().failedRefunds(admin, 100, 0).stream()
+        .anyMatch(failed -> failed.claim().id().equals(second)));
+    app.close();
+    connect();
+    assertThrows(SecurityException.class, () -> afterSale().retrySimulatedRefund(buyer, order, second));
+    for (int index = 0; index < 10; index++) {
+      assertEquals(Status.REFUNDED, afterSale().retrySimulatedRefund(admin, order, second).status());
+    }
+    assertEquals(2, returnEffects(order, "REFUND"));
+    assertEquals(1, returnEffects(order, "SELLER_RETURN"));
+    assertEquals(new BigDecimal("30.00"),
+        app.getBean(SimulatedReturnFundsChannel.class).totalRefunded(order));
+    assertThrows(IllegalArgumentException.class,
+        () -> afterSale().submit(buyer, order, UUID.randomUUID(), 1, "Too many returned"));
+    assertEquals(MarketOrder.Status.COMPLETED, orders().find(buyer, order).status());
+  }
+
+  private boolean tryClaim(CountDownLatch start, UUID order) throws InterruptedException {
+    start.await();
+    try {
+      afterSale().submit(buyer, order, UUID.randomUUID(), 2, "Partial return");
+      return true;
+    } catch (IllegalArgumentException unavailable) {
+      return false;
+    }
+  }
+
+  private UUID acceptedReturn(UUID order, int quantity) {
+    UUID id = afterSale().submit(buyer, order, UUID.randomUUID(), quantity, "Wrong edition")
+        .claim().id();
+    afterSale().reply(seller, order, id, true, "Agreed");
+    afterSale().recordReturn(buyer, order, id, "Returned in person");
+    afterSale().inspect(seller, order, id, true, "All units accepted");
+    return id;
+  }
+
+  private UUID completedOnline(Product item, int quantity) {
+    var order = reservations().reserve(buyer,
+        request(item, online(TradeTerms.Delivery.MEETUP), quantity));
+    UUID id = order.identity().id();
+    orders().accept(seller, id);
+    payments().beginOnline(buyer, id).orElseThrow();
+    payments().applySimulatedResult(id, order.snapshot().total(), true);
+    orders().confirmReceipt(buyer, id);
+    return id;
+  }
+
+  private UUID completedOffline(Product item, int quantity) {
+    var meetup = new TradeTerms.Option(Optional.of(TradeTerms.Payment.IN_PERSON),
+        TradeTerms.Delivery.MEETUP);
+    UUID id = reservations().reserve(buyer, request(item, meetup, quantity)).identity().id();
+    orders().accept(seller, id);
+    payments().confirmOffline(seller, id);
+    orders().confirmReceipt(buyer, id);
+    return id;
+  }
+
+  private long countActions(UUID order, UUID request, AfterSaleStore.Action action) {
+    return afterSale().history(buyer, order, request).stream()
+        .filter(activity -> activity.action() == action).count();
+  }
+
+  private int returnEffects(UUID order, String operation) {
+    return sql.queryForObject("""
+        SELECT COUNT(*) FROM simulated_return_fund_effect WHERE order_id = ? AND operation = ?
+        """, Integer.class, order.toString(), operation);
+  }
+
+  private AfterSaleService afterSale() {
+    return app.getBean(AfterSaleService.class);
   }
 
   @Test
@@ -527,12 +761,17 @@ class TradeFlowTest {
   }
 
   private Product publish(int quantity, boolean gift, TradeTerms.Confirmation confirmation) {
+    return publish(quantity, gift, confirmation, TradeTerms.AfterSale.SUPPORTED);
+  }
+
+  private Product publish(int quantity, boolean gift, TradeTerms.Confirmation confirmation,
+      TradeTerms.AfterSale afterSale) {
     var payments = gift || confirmation == TradeTerms.Confirmation.REQUIRED
         ? Set.<TradeTerms.Payment>of() : Set.of(TradeTerms.Payment.ONLINE, TradeTerms.Payment.IN_PERSON);
     var deliveries = confirmation == TradeTerms.Confirmation.REQUIRED
         ? Set.<TradeTerms.Delivery>of() : Set.of(TradeTerms.Delivery.MEETUP, TradeTerms.Delivery.PLATFORM);
     var terms = new TradeTerms(gift ? TradeTerms.Type.GIFT : TradeTerms.Type.SALE,
-        gift ? BigDecimal.ZERO : BigDecimal.TEN, gift ? null : TradeTerms.AfterSale.SUPPORTED,
+        gift ? BigDecimal.ZERO : BigDecimal.TEN, gift ? null : afterSale,
         confirmation, payments, deliveries);
     var details = new ProductDetails("Book", "New copy", "Books", ProductDetails.Condition.NEW_UNUSED,
         null, List.of(), quantity, terms);
@@ -558,6 +797,33 @@ class TradeFlowTest {
 
   private ReservationService reservations() { return app.getBean(ReservationService.class); }
   private OrderService orders() { return app.getBean(OrderService.class); }
+
+  private final class TestReturnFunds implements ReturnFundsChannel {
+    private final ReturnFundsChannel delegate;
+
+    private TestReturnFunds(ReturnFundsChannel delegate) {
+      this.delegate = delegate;
+    }
+
+    @Override
+    public BigDecimal totalRefunded(UUID orderId) {
+      return delegate.totalRefunded(orderId);
+    }
+
+    @Override
+    public boolean recorded(UUID orderId, UUID requestId, Operation operation) {
+      return delegate.recorded(orderId, requestId, operation);
+    }
+
+    @Override
+    public PaymentChannel.Result execute(
+        UUID orderId, UUID requestId, Operation operation, BigDecimal amount) {
+      if (failNextReturn.compareAndSet(operation, null)) {
+        return PaymentChannel.Result.FAILED;
+      }
+      return delegate.execute(orderId, requestId, operation, amount);
+    }
+  }
 
   private static final class TestClock extends Clock {
     private final AtomicReference<Instant> time =

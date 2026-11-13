@@ -1,6 +1,6 @@
 # 校园集市 Java 工程
 
-这是实验三的实现工程。当前已实现用户、商品、预约、订单、模拟支付和平台代交的主体业务。各模块先实现可测试的业务逻辑，真实邮件、真实支付和 HTTP 联调后置。
+这是实验三的实现工程。当前已实现用户、商品、预约、订单、模拟支付、平台代交和售后的主体业务。各模块先实现可测试的业务逻辑，真实邮件、真实支付和 HTTP 联调后置。
 
 ## 工程文档
 
@@ -82,3 +82,5 @@ Invoke-RestMethod http://127.0.0.1:8080/api/status
 商品模块可在 IntelliJ 运行 [ProductDomainTest](src/test/java/cn/campusmarket/product/domain/ProductDomainTest.java) 检查规则，无需 MySQL。用相同的测试库变量配置 [ProductCatalogTest](src/test/java/cn/campusmarket/persistence/ProductCatalogTest.java) 的 JUnit 运行配置，可验证草稿、审核重提、下架和多条件查询。商品尚无显示接口。
 
 用同样的测试库变量在 IntelliJ 运行 [TradeFlowTest](src/test/java/cn/campusmarket/persistence/TradeFlowTest.java)，可检验预约库存、订单状态、模拟付款和平台代交。Flyway V6—V9 依次新增预约与订单、取消记录、模拟资金和代交任务。模拟资金效果保存在执行用例时所连接数据库的 `simulated_fund_effect` 表中，测试只连接独立测试库。
+
+售后也通过 `TradeFlowTest` 验证。V10 增加 `after_sale_request`、`after_sale_activity` 和 `simulated_return_fund_effect`，分别保存申请、处理记录和模拟退款资金效果。测试通过应用服务推进售后，模拟退款批次可通过 `AfterSaleRefundWork.processPending(...)` 显式执行。

@@ -8,33 +8,42 @@ public final class Product {
   private final UUID id;
   private final long sellerId;
   private int activeTradeCount;
+  private Integer relistRemainingLimit;
   private long version;
   private Status status;
   private ProductDetails details;
 
   private Product(
       UUID id, long sellerId, long version, Status status, ProductDetails details,
-      int activeTradeCount) {
+      int activeTradeCount, Integer relistRemainingLimit) {
     this.id = Objects.requireNonNull(id, "Product ID is required");
     this.sellerId = sellerId;
     this.version = version;
     this.status = Objects.requireNonNull(status, "Product status is required");
     this.details = Objects.requireNonNull(details, "Product details are required");
     this.activeTradeCount = activeTradeCount;
+    this.relistRemainingLimit = relistRemainingLimit;
   }
 
   public static Product draft(UUID id, long sellerId, ProductDetails details) {
-    return new Product(id, sellerId, 1, Status.DRAFT, details, 0);
+    return new Product(id, sellerId, 1, Status.DRAFT, details, 0, null);
+  }
+
+  public static Product returnedDraft(UUID id, long sellerId, ProductDetails details) {
+    if (details.availableQuantity() == null || details.availableQuantity() <= 0) {
+      throw new IllegalArgumentException("A positive returned quantity is required");
+    }
+    return new Product(id, sellerId, 1, Status.DRAFT, details, 0, details.availableQuantity());
   }
 
   /** Reconstitutes a stored row, including active trades read under the same product lock. */
   public static Product restore(
       UUID id, long sellerId, long version, Status status, ProductDetails details,
-      int activeTradeCount) {
+      int activeTradeCount, Integer relistRemainingLimit) {
     if (version < 1 || activeTradeCount < 0) {
       throw new IllegalArgumentException("Invalid stored product");
     }
-    return new Product(id, sellerId, version, status, details, activeTradeCount);
+    return new Product(id, sellerId, version, status, details, activeTradeCount, relistRemainingLimit);
   }
 
   public void revise(long expectedVersion, ProductDetails replacement) {
@@ -43,7 +52,12 @@ public final class Product {
       throw new IllegalStateException("A product under review cannot be edited");
     }
     requireNoActiveTrades();
-    details = Objects.requireNonNull(replacement, "Product details are required");
+    Objects.requireNonNull(replacement, "Product details are required");
+    if (relistRemainingLimit != null && replacement.availableQuantity() != null
+        && replacement.availableQuantity() > relistRemainingLimit) {
+      throw new IllegalArgumentException("Quantity exceeds the remaining returned units");
+    }
+    details = replacement;
     changeStatus(Status.DRAFT);
   }
 
@@ -96,6 +110,9 @@ public final class Product {
         details.condition(), details.wearNotes(), details.images(),
         Math.addExact(details.availableQuantity(), delta), details.terms());
     activeTradeCount = tradeCount;
+    if (relistRemainingLimit != null) {
+      relistRemainingLimit = Math.addExact(relistRemainingLimit, delta);
+    }
   }
 
   private void requireCurrentVersion(long expectedVersion) {
@@ -126,6 +143,8 @@ public final class Product {
   public ProductDetails details() { return details; }
 
   public int activeTradeCount() { return activeTradeCount; }
+
+  public Integer relistRemainingLimit() { return relistRemainingLimit; }
 
   public enum Status { DRAFT, PENDING_REVIEW, PUBLISHED, WITHDRAWN }
 }

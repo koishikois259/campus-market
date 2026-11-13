@@ -21,15 +21,17 @@ public class PaymentService {
   private final OrderUpdates updates;
   private final PaymentStore payments;
   private final PaymentChannel channel;
+  private final ReturnFundsChannel returnFunds;
   private final UserAccountStore accounts;
   private final AccessPolicy access;
   private final Clock clock;
 
   public PaymentService(OrderUpdates updates, PaymentStore payments, PaymentChannel channel,
-      UserAccountStore accounts, AccessPolicy access, Clock clock) {
+      ReturnFundsChannel returnFunds, UserAccountStore accounts, AccessPolicy access, Clock clock) {
     this.updates = updates;
     this.payments = payments;
     this.channel = channel;
+    this.returnFunds = returnFunds;
     this.accounts = accounts;
     this.access = access;
     this.clock = clock;
@@ -138,18 +140,24 @@ public class PaymentService {
     if (order.status() == MarketOrder.Status.CANCELLED
         && (payment.refund() == PaymentRecord.Work.PENDING
             || (retryFailed && payment.refund() == PaymentRecord.Work.FAILED))) {
-      finish(payment, PaymentChannel.Operation.REFUND);
+      finish(payment, PaymentChannel.Operation.REFUND, payment.amount());
     } else if (order.status() == MarketOrder.Status.COMPLETED
         && payment.refund() == PaymentRecord.Work.NONE
         && (payment.settlement() == PaymentRecord.Work.NONE
             || (retryFailed && payment.settlement() == PaymentRecord.Work.FAILED))) {
-      finish(payment, PaymentChannel.Operation.SETTLE);
+      var remaining = payment.amount().subtract(returnFunds.totalRefunded(id));
+      if (remaining.signum() == 0) {
+        payments.finish(id, PaymentChannel.Operation.SETTLE, PaymentChannel.Result.SUCCEEDED);
+      } else {
+        finish(payment, PaymentChannel.Operation.SETTLE, remaining);
+      }
     }
     return payments.find(id);
   }
 
-  private void finish(PaymentRecord payment, PaymentChannel.Operation operation) {
-    var result = channel.execute(payment.orderId(), operation, payment.amount());
+  private void finish(
+      PaymentRecord payment, PaymentChannel.Operation operation, BigDecimal amount) {
+    var result = channel.execute(payment.orderId(), operation, amount);
     payments.finish(payment.orderId(), operation, result);
   }
 
