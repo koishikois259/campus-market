@@ -5,6 +5,10 @@ import static org.junit.jupiter.api.Assertions.*;
 import cn.campusmarket.CampusMarketApplication;
 import cn.campusmarket.order.application.OrderService;
 import cn.campusmarket.order.domain.MarketOrder;
+import cn.campusmarket.payment.application.PaymentChannel;
+import cn.campusmarket.payment.application.PaymentService;
+import cn.campusmarket.payment.domain.PaymentRecord;
+import cn.campusmarket.payment.infrastructure.SimulatedPaymentChannel;
 import cn.campusmarket.product.application.ProductService;
 import cn.campusmarket.product.application.ProductStore;
 import cn.campusmarket.product.domain.Product;
@@ -37,6 +41,7 @@ class TradeFlowTest {
   private long buyer;
   private long seller;
   private long admin;
+  private final AtomicReference<PaymentChannel.Operation> failNext = new AtomicReference<>();
 
   @BeforeEach
   void start() {
@@ -50,8 +55,14 @@ class TradeFlowTest {
   private void connect() {
     app = new SpringApplicationBuilder(CampusMarketApplication.class)
         .web(WebApplicationType.NONE)
-        .initializers((GenericApplicationContext context) ->
-            context.registerBean(Clock.class, () -> clock, bean -> bean.setPrimary(true)))
+        .initializers((GenericApplicationContext context) -> {
+          context.registerBean(Clock.class, () -> clock, bean -> bean.setPrimary(true));
+          context.registerBean("controlledChannel", PaymentChannel.class, () ->
+              (order, operation, amount) -> failNext.compareAndSet(operation, null)
+                  ? PaymentChannel.Result.FAILED
+                  : context.getBean(SimulatedPaymentChannel.class).execute(order, operation, amount),
+              bean -> bean.setPrimary(true));
+        })
         .run("--spring.datasource.url=" + System.getenv("CAMPUS_MARKET_TEST_DB_URL"),
             "--spring.datasource.username=${CAMPUS_MARKET_TEST_DB_USER}",
             "--spring.datasource.password=${CAMPUS_MARKET_TEST_DB_PASSWORD}");
@@ -64,6 +75,14 @@ class TradeFlowTest {
       try {
         for (UUID product : products) {
           String id = product.toString();
+          sql.update("""
+              DELETE f FROM simulated_fund_effect f JOIN market_order o ON o.id = f.order_id
+              WHERE o.product_id = ?
+              """, id);
+          sql.update("""
+              DELETE p FROM order_payment p JOIN market_order o ON o.id = p.order_id
+              WHERE o.product_id = ?
+              """, id);
           sql.update("""
               DELETE c FROM order_cancellation c JOIN market_order o ON o.id = c.order_id
               WHERE o.product_id = ?
@@ -78,6 +97,88 @@ class TradeFlowTest {
       }
     }
   }
+
+  @Test
+  void lateOnlineSuccessRefundsWithoutRestoringTheOrderAndRetriesOnlyOnce() {
+    Product item = publish(1, false, TradeTerms.Confirmation.SKIPPED);
+    UUID id = reserveAndAccept(item, online(TradeTerms.Delivery.MEETUP));
+    assertEquals(MarketOrder.Status.AWAITING_PAYMENT, orders().find(buyer, id).status());
+    payments().beginOnline(buyer, id).orElseThrow();
+    orders().requestCancellation(buyer, id, "Could not collect");
+    clock.advance(Duration.ofMinutes(30));
+    assertEquals(PaymentRecord.Work.PENDING,
+        payments().applySimulatedResult(id, BigDecimal.TEN, true).refund());
+    assertEquals(MarketOrder.Status.CANCELLED, orders().find(buyer, id).status());
+    assertEquals(1, stock(item).details().availableQuantity());
+    failNext.set(PaymentChannel.Operation.REFUND);
+    assertEquals(PaymentRecord.Work.FAILED, payments().processPending(id).orElseThrow().refund());
+    assertThrows(SecurityException.class, () -> payments().retry(buyer, id));
+    app.close();
+    connect();
+    for (int retry = 0; retry < 10; retry++) {
+      assertEquals(PaymentRecord.Work.SUCCEEDED, payments().retry(admin, id).orElseThrow().refund());
+      payments().applySimulatedResult(id, BigDecimal.TEN, true);
+    }
+    assertEquals(1, effects(id, "CAPTURE"));
+    assertEquals(1, effects(id, "REFUND"));
+    assertEquals(0, effects(id, "SETTLE"));
+    assertEquals(1, stock(item).details().availableQuantity());
+  }
+
+  @Test
+  void onlineSettlementRequiresReceiptAndFailedSettlementCanBeRetried() {
+    Product item = publish(1, false, TradeTerms.Confirmation.SKIPPED);
+    UUID id = reserveAndAccept(item, online(TradeTerms.Delivery.MEETUP));
+    payments().beginOnline(buyer, id).orElseThrow();
+    assertThrows(IllegalArgumentException.class, () ->
+        payments().applySimulatedResult(id, BigDecimal.ONE, true));
+    assertEquals(PaymentRecord.Capture.FAILED,
+        payments().applySimulatedResult(id, BigDecimal.TEN, false).capture());
+    assertEquals(MarketOrder.Status.AWAITING_PAYMENT, orders().find(buyer, id).status());
+    payments().applySimulatedResult(id, BigDecimal.TEN, true);
+    assertEquals(PaymentRecord.Work.NONE, payments().processPending(id).orElseThrow().settlement());
+    assertThrows(IllegalStateException.class, () -> orders().requestCancellation(buyer, id, "Paid"));
+    assertThrows(SecurityException.class, () -> orders().confirmReceipt(seller, id));
+    orders().confirmReceipt(buyer, id);
+    failNext.set(PaymentChannel.Operation.SETTLE);
+    assertEquals(PaymentRecord.Work.FAILED, payments().processPending(id).orElseThrow().settlement());
+    assertEquals(PaymentRecord.Work.SUCCEEDED, payments().retry(admin, id).orElseThrow().settlement());
+    orders().confirmReceipt(buyer, id);
+    payments().retry(admin, id);
+    assertEquals(1, effects(id, "SETTLE"));
+    assertEquals(0, stock(item).activeTradeCount());
+  }
+
+  @Test
+  void offlineConfirmationWorksInBothOrdersWithoutSimulatedFunds() {
+    Product item = publish(2, false, TradeTerms.Confirmation.SKIPPED);
+    var meetup = new TradeTerms.Option(Optional.of(TradeTerms.Payment.IN_PERSON),
+        TradeTerms.Delivery.MEETUP);
+    UUID first = reserveAndAccept(item, meetup);
+    UUID second = reserveAndAccept(item, meetup);
+    assertThrows(SecurityException.class, () -> payments().confirmOffline(buyer, first));
+    assertEquals(MarketOrder.Status.AWAITING_DELIVERY, orders().confirmReceipt(buyer, first).status());
+    assertEquals(MarketOrder.Status.COMPLETED, payments().confirmOffline(seller, first).status());
+    assertEquals(MarketOrder.Status.AWAITING_DELIVERY, payments().confirmOffline(seller, second).status());
+    assertEquals(MarketOrder.Status.COMPLETED, orders().confirmReceipt(buyer, second).status());
+    assertTrue(payments().processPending(first).isEmpty());
+    assertTrue(payments().processPending(second).isEmpty());
+    assertEquals(0, stock(item).activeTradeCount());
+  }
+
+  private UUID reserveAndAccept(Product item, TradeTerms.Option option) {
+    UUID id = reservations().reserve(buyer, request(item, option, 1)).identity().id();
+    orders().accept(seller, id);
+    return id;
+  }
+
+  private int effects(UUID order, String operation) {
+    return sql.queryForObject("""
+        SELECT COUNT(*) FROM simulated_fund_effect WHERE order_id = ? AND operation = ?
+        """, Integer.class, order.toString(), operation);
+  }
+
+  private PaymentService payments() { return app.getBean(PaymentService.class); }
 
   @Test
   void twentyCompetingBuyersOnlyReserveOneItemAndReplayDoesNotDeductAgain() throws Exception {

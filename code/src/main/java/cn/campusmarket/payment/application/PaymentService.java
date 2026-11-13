@@ -1,0 +1,143 @@
+package cn.campusmarket.payment.application;
+
+import cn.campusmarket.order.application.OrderUpdates;
+import cn.campusmarket.order.domain.MarketOrder;
+import cn.campusmarket.payment.domain.PaymentRecord;
+import cn.campusmarket.product.domain.TradeTerms;
+import cn.campusmarket.user.application.UserAccountStore;
+import cn.campusmarket.user.domain.AccessPolicy;
+import java.math.BigDecimal;
+import java.time.Clock;
+import java.util.Optional;
+import java.util.UUID;
+import org.springframework.stereotype.Service;
+import org.springframework.transaction.annotation.Transactional;
+
+@Service
+@Transactional
+public class PaymentService {
+  private final OrderUpdates updates;
+  private final PaymentStore payments;
+  private final PaymentChannel channel;
+  private final UserAccountStore accounts;
+  private final AccessPolicy access;
+  private final Clock clock;
+
+  public PaymentService(OrderUpdates updates, PaymentStore payments, PaymentChannel channel,
+      UserAccountStore accounts, AccessPolicy access, Clock clock) {
+    this.updates = updates;
+    this.payments = payments;
+    this.channel = channel;
+    this.accounts = accounts;
+    this.access = access;
+    this.clock = clock;
+  }
+
+  public Optional<PaymentRecord> beginOnline(long buyer, UUID orderId) {
+    var order = updates.lock(orderId);
+    requireBuyer(buyer, order);
+    var before = order.status();
+    if (order.expirePayment(clock.instant())) {
+      updates.save(order, before);
+      return Optional.empty();
+    }
+    if (order.status() != MarketOrder.Status.AWAITING_PAYMENT) {
+      throw new IllegalStateException("The order is not awaiting online payment");
+    }
+    var existing = payments.find(orderId);
+    if (existing.isPresent()) {
+      return existing;
+    }
+    payments.begin(orderId, order.snapshot().total());
+    return payments.find(orderId);
+  }
+
+  /** Only the local simulation calls this method. It is not a callback endpoint. */
+  public PaymentRecord applySimulatedResult(UUID orderId, BigDecimal amount, boolean succeeded) {
+    var order = updates.lock(orderId);
+    var payment = payments.find(orderId).orElseThrow(
+        () -> new IllegalStateException("No prior online payment intent"));
+    if (payment.amount().compareTo(amount) != 0) {
+      throw new IllegalArgumentException("Payment amount does not match the order");
+    }
+    if (payment.capture() == PaymentRecord.Capture.SUCCEEDED) {
+      return payment;
+    }
+    var before = order.status();
+    var now = clock.instant();
+    boolean expired = order.expirePayment(now);
+    if (!succeeded || channel.execute(orderId, PaymentChannel.Operation.CAPTURE, amount)
+        == PaymentChannel.Result.FAILED) {
+      payments.capture(orderId, PaymentRecord.Capture.FAILED, null);
+      if (expired) {
+        updates.save(order, before);
+      }
+      return payments.find(orderId).orElseThrow();
+    }
+    if (order.status() == MarketOrder.Status.CANCELLED) {
+      payments.capture(orderId, PaymentRecord.Capture.SUCCEEDED, now);
+      payments.requestRefund(orderId, "Payment arrived after cancellation");
+    } else {
+      order.recordOnlinePayment(now);
+      payments.capture(orderId, PaymentRecord.Capture.SUCCEEDED, now);
+    }
+    updates.save(order, before);
+    return payments.find(orderId).orElseThrow();
+  }
+
+  public MarketOrder confirmOffline(long seller, UUID orderId) {
+    var order = updates.lock(orderId);
+    if (!access.canManageProduct(accounts.findById(seller), order.identity().sellerId())) {
+      throw new SecurityException("Only the seller may confirm offline payment");
+    }
+    var before = order.status();
+    order.recordOfflinePayment(clock.instant());
+    updates.save(order, before);
+    return order;
+  }
+
+  public Optional<PaymentRecord> processPending(UUID orderId) {
+    return process(updates.lock(orderId), false);
+  }
+
+  public Optional<PaymentRecord> retry(long admin, UUID orderId) {
+    if (!access.canAdminister(accounts.findById(admin))) {
+      throw new SecurityException("Only an administrator may retry funds operations");
+    }
+    return process(updates.lock(orderId), true);
+  }
+
+  private Optional<PaymentRecord> process(MarketOrder order, boolean retryFailed) {
+    UUID id = order.identity().id();
+    var record = payments.find(id);
+    if (record.isEmpty() || record.get().capture() != PaymentRecord.Capture.SUCCEEDED) {
+      return record;
+    }
+    var payment = record.get();
+    if (order.status() == MarketOrder.Status.CANCELLED
+        && (payment.refund() == PaymentRecord.Work.PENDING
+            || (retryFailed && payment.refund() == PaymentRecord.Work.FAILED))) {
+      finish(payment, PaymentChannel.Operation.REFUND);
+    } else if (order.status() == MarketOrder.Status.COMPLETED
+        && payment.refund() == PaymentRecord.Work.NONE
+        && (payment.settlement() == PaymentRecord.Work.NONE
+            || (retryFailed && payment.settlement() == PaymentRecord.Work.FAILED))) {
+      finish(payment, PaymentChannel.Operation.SETTLE);
+    }
+    return payments.find(id);
+  }
+
+  private void finish(PaymentRecord payment, PaymentChannel.Operation operation) {
+    var result = channel.execute(payment.orderId(), operation, payment.amount());
+    payments.finish(payment.orderId(), operation, result);
+  }
+
+  private void requireBuyer(long actor, MarketOrder order) {
+    var identity = order.identity();
+    if (actor != identity.buyerId()
+        || !access.canReadOrder(accounts.findById(actor), identity.buyerId(), identity.sellerId())
+        || order.paymentMethod() != TradeTerms.Payment.ONLINE) {
+      throw new SecurityException("Only the buyer of an online sale may pay");
+    }
+  }
+}
