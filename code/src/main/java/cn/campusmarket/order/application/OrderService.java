@@ -1,0 +1,182 @@
+package cn.campusmarket.order.application;
+
+import cn.campusmarket.order.domain.CancellationRequest;
+import cn.campusmarket.order.domain.MarketOrder;
+import cn.campusmarket.product.domain.TradeTerms;
+import cn.campusmarket.user.application.UserAccountStore;
+import cn.campusmarket.user.domain.AccessPolicy;
+import java.time.Clock;
+import java.time.Instant;
+import java.util.List;
+import java.util.NoSuchElementException;
+import java.util.Optional;
+import java.util.UUID;
+import org.springframework.stereotype.Service;
+import org.springframework.transaction.annotation.Transactional;
+
+@Service
+@Transactional
+public class OrderService {
+  private final OrderStore orders;
+  private final OrderUpdates updates;
+  private final CancellationStore cancellations;
+  private final UserAccountStore accounts;
+  private final AccessPolicy access;
+  private final Clock clock;
+
+  public OrderService(OrderStore orders, OrderUpdates updates, CancellationStore cancellations,
+      UserAccountStore accounts, AccessPolicy access, Clock clock) {
+    this.orders = orders;
+    this.updates = updates;
+    this.cancellations = cancellations;
+    this.accounts = accounts;
+    this.access = access;
+    this.clock = clock;
+  }
+
+  public MarketOrder accept(long sellerId, UUID id) {
+    var order = updates.lock(id);
+    requireSeller(sellerId, order);
+    var before = order.status();
+    order.accept(clock.instant());
+    updates.save(order, before);
+    return order;
+  }
+
+  public MarketOrder reject(long sellerId, UUID id) {
+    var order = updates.lock(id);
+    requireSeller(sellerId, order);
+    var before = order.status();
+    order.reject(clock.instant());
+    updates.save(order, before);
+    return order;
+  }
+
+  public MarketOrder propose(long actor, UUID id, TradeTerms.Option option) {
+    var order = updates.lock(id);
+    requireParticipant(actor, order);
+    order.propose(option);
+    updates.save(order, order.status());
+    return order;
+  }
+
+  public MarketOrder confirm(long actor, UUID id, long version) {
+    var order = updates.lock(id);
+    requireParticipant(actor, order);
+    var before = order.status();
+    order.confirm(version, actor == order.identity().buyerId(), clock.instant());
+    updates.save(order, before);
+    return order;
+  }
+
+  public MarketOrder requestCancellation(long actor, UUID id, String reason) {
+    var order = updates.lock(id);
+    requireParticipant(actor, order);
+    var before = order.status();
+    Instant now = clock.instant();
+    if (order.expire(now)) {
+      updates.save(order, before);
+      return order;
+    }
+    order.requireOrdinaryCancellation();
+    String message = CancellationRequest.requiredReason(reason);
+    if (order.isGift()) {
+      order.cancelByAgreement(now, message);
+      updates.save(order, before);
+      return order;
+    }
+    var previous = cancellations.latest(id);
+    if (previous.isPresent() && previous.get().decision() == CancellationRequest.Decision.PENDING) {
+      if (previous.get().requester() != actor) {
+        throw new IllegalStateException("Answer the existing cancellation request");
+      }
+    } else {
+      cancellations.insert(id, actor, message, now);
+    }
+    return order;
+  }
+
+  public MarketOrder answerCancellation(long actor, UUID id, long requestId, boolean agree) {
+    var order = updates.lock(id);
+    requireParticipant(actor, order);
+    var request = cancellations.latest(id).filter(candidate -> candidate.id() == requestId)
+        .orElseThrow(() -> new IllegalStateException("Cancellation request has changed"));
+    if (actor == request.requester()) {
+      throw new SecurityException("Only the other participant may answer");
+    }
+    if (request.decision() != CancellationRequest.Decision.PENDING) {
+      return order;
+    }
+    var before = order.status();
+    Instant now = clock.instant();
+    if (!order.expire(now)) {
+      order.requireOrdinaryCancellation();
+      cancellations.answer(requestId, actor, agree ? CancellationRequest.Decision.APPROVED
+          : CancellationRequest.Decision.REJECTED, now);
+      if (agree) {
+        order.cancelByAgreement(now, request.reason());
+      }
+    }
+    updates.save(order, before);
+    return order;
+  }
+
+  public MarketOrder confirmReceipt(long buyer, UUID id) {
+    var order = updates.lock(id);
+    requireParticipant(buyer, order);
+    if (buyer != order.identity().buyerId()) {
+      throw new SecurityException("Only the buyer may confirm receipt");
+    }
+    var before = order.status();
+    order.confirmReceipt(clock.instant());
+    updates.save(order, before);
+    return order;
+  }
+
+  public boolean expire(UUID id) {
+    var order = updates.lock(id);
+    var before = order.status();
+    if (!order.expire(clock.instant())) {
+      return false;
+    }
+    updates.save(order, before);
+    return true;
+  }
+
+  @Transactional(readOnly = true)
+  public MarketOrder find(long actor, UUID id) {
+    var order = orders.find(id).orElseThrow(() -> new NoSuchElementException("Order does not exist"));
+    requireParticipant(actor, order);
+    return order;
+  }
+
+  @Transactional(readOnly = true)
+  public Optional<CancellationRequest> cancellation(long actor, UUID id) {
+    find(actor, id);
+    return cancellations.latest(id);
+  }
+
+  @Transactional(readOnly = true)
+  public List<MarketOrder> history(long actor, int limit, int offset) {
+    if (accounts.findById(actor).isEmpty()) {
+      throw new SecurityException("A verified account is required");
+    }
+    if (limit < 1 || limit > 100 || offset < 0) {
+      throw new IllegalArgumentException("Invalid page");
+    }
+    return orders.history(actor, limit, offset);
+  }
+
+  private void requireSeller(long actor, MarketOrder order) {
+    if (!access.canManageProduct(accounts.findById(actor), order.identity().sellerId())) {
+      throw new SecurityException("Only the seller may answer the reservation");
+    }
+  }
+
+  private void requireParticipant(long actor, MarketOrder order) {
+    var id = order.identity();
+    if (!access.canReadOrder(accounts.findById(actor), id.buyerId(), id.sellerId())) {
+      throw new SecurityException("Only order participants may access this order");
+    }
+  }
+}

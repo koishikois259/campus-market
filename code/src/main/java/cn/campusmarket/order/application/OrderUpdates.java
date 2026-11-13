@@ -1,0 +1,58 @@
+package cn.campusmarket.order.application;
+
+import cn.campusmarket.order.domain.CancellationRequest;
+import cn.campusmarket.order.domain.MarketOrder;
+import cn.campusmarket.product.application.ProductStore;
+import java.time.Instant;
+import java.util.NoSuchElementException;
+import java.util.UUID;
+import org.springframework.stereotype.Component;
+import org.springframework.transaction.annotation.Propagation;
+import org.springframework.transaction.annotation.Transactional;
+
+/** Shared order write boundary. Always lock the order before changing its existing hold. */
+@Component
+@Transactional(propagation = Propagation.MANDATORY)
+public class OrderUpdates {
+  private final OrderStore orders;
+  private final ProductStore products;
+  private final CancellationStore cancellations;
+
+  public OrderUpdates(OrderStore orders, ProductStore products, CancellationStore cancellations) {
+    this.orders = orders;
+    this.products = products;
+    this.cancellations = cancellations;
+  }
+
+  public MarketOrder lock(UUID id) {
+    return orders.lock(id).orElseThrow(() -> new NoSuchElementException("Order does not exist"));
+  }
+
+  public void save(MarketOrder order, MarketOrder.Status before) {
+    if (order.status() != before && order.terminal()) {
+      var product = products.findForUpdate(order.identity().productId()).orElseThrow();
+      product.closeTrade(order.snapshot().quantity(),
+          order.status() == MarketOrder.Status.CANCELLED && !order.hasLeftSeller());
+      products.update(product, product.version());
+    }
+    if (order.terminal() || order.progress().paidAt() != null || order.progress().receivedAt() != null
+        || order.hasLeftSeller()) {
+      Instant closed = order.progress().closedAt();
+      if (closed == null) {
+        closed = order.progress().paidAt();
+      }
+      if (closed == null) {
+        closed = order.progress().receivedAt();
+      }
+      if (closed == null) {
+        closed = order.progress().pickedUpAt();
+      }
+      final Instant at = closed;
+      cancellations.latest(order.identity().id())
+          .filter(request -> request.decision() == CancellationRequest.Decision.PENDING)
+          .ifPresent(request -> cancellations.answer(
+              request.id(), null, CancellationRequest.Decision.CLOSED, at));
+    }
+    orders.save(order);
+  }
+}
