@@ -46,7 +46,8 @@ public class JdbcProductStore implements ProductStore {
       UPDATE market_product SET
         version = :version, status = :status, title = :title, description = :description,
         category = :category, item_condition = :condition, wear_notes = :wear, images = :images,
-        available_quantity = :quantity, trade_type = :type, unit_price = :price,
+        available_quantity = :quantity, active_trade_count = :activeTrades,
+        trade_type = :type, unit_price = :price,
         after_sale = :afterSale, confirmation_mode = :confirmation,
         payment_methods = :payments, delivery_methods = :deliveries
       WHERE id = :id AND version = :previousVersion
@@ -205,6 +206,7 @@ public class JdbcProductStore implements ProductStore {
         .addValue("wear", details.wearNotes())
         .addValue("images", writeJson(details.images()))
         .addValue("quantity", details.availableQuantity())
+        .addValue("activeTrades", product.activeTradeCount())
         .addValue("type", enumName(terms.type()))
         .addValue("price", terms.unitPrice())
         .addValue("afterSale", enumName(terms.afterSale()))

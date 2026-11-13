@@ -7,7 +7,7 @@ import java.util.UUID;
 public final class Product {
   private final UUID id;
   private final long sellerId;
-  private final int activeTradeCount;
+  private int activeTradeCount;
   private long version;
   private Status status;
   private ProductDetails details;
@@ -75,6 +75,29 @@ public final class Product {
     changeStatus(Status.WITHDRAWN);
   }
 
+  public void reserve(long expectedVersion, int quantity) {
+    requireCurrentVersion(expectedVersion);
+    if (status != Status.PUBLISHED || quantity <= 0 || quantity > details.availableQuantity()) {
+      throw new IllegalStateException("Product is unavailable for this reservation");
+    }
+    changeInventory(-quantity, Math.incrementExact(activeTradeCount));
+  }
+
+  /** Releases the hold. Goods that left the seller require separate approval to relist. */
+  public void closeTrade(int quantity, boolean returnToAvailableStock) {
+    if (activeTradeCount == 0 || quantity <= 0) {
+      throw new IllegalStateException("No active trade to close");
+    }
+    changeInventory(returnToAvailableStock ? quantity : 0, activeTradeCount - 1);
+  }
+
+  private void changeInventory(int delta, int tradeCount) {
+    details = new ProductDetails(details.title(), details.description(), details.category(),
+        details.condition(), details.wearNotes(), details.images(),
+        Math.addExact(details.availableQuantity(), delta), details.terms());
+    activeTradeCount = tradeCount;
+  }
+
   private void requireCurrentVersion(long expectedVersion) {
     if (version != expectedVersion) {
       throw new IllegalStateException("Product version has changed; reload before editing");
@@ -101,6 +124,8 @@ public final class Product {
   public Status status() { return status; }
 
   public ProductDetails details() { return details; }
+
+  public int activeTradeCount() { return activeTradeCount; }
 
   public enum Status { DRAFT, PENDING_REVIEW, PUBLISHED, WITHDRAWN }
 }

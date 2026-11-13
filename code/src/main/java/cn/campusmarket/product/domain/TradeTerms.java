@@ -71,13 +71,21 @@ public record TradeTerms(
         options.add(new Option(Optional.empty(), delivery));
       } else {
         for (Payment payment : payments) {
-          if (payment != Payment.IN_PERSON || delivery == Delivery.MEETUP) {
+          if (supportsOption(type, new Option(Optional.of(payment), delivery))) {
             options.add(new Option(Optional.of(payment), delivery));
           }
         }
       }
     }
     return Set.copyOf(options);
+  }
+
+  public static boolean supportsOption(Type type, Option option) {
+    return switch (type) {
+      case GIFT -> option.payment().isEmpty();
+      case SALE -> option.payment().filter(
+          payment -> payment == Payment.ONLINE || option.delivery() == Delivery.MEETUP).isPresent();
+    };
   }
 
   public enum Type { SALE, GIFT }
