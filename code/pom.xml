@@ -64,7 +64,7 @@
                     </dependency>
                 </dependencies>
                 <configuration>
-                    <configLocation>google_checks.xml</configLocation>
+                    <configLocation>${project.basedir}/config/checkstyle-java.xml</configLocation>
                     <includeTestSourceDirectory>true</includeTestSourceDirectory>
                     <violationSeverity>warning</violationSeverity>
                     <suppressionsLocation>${project.basedir}/config/checkstyle-suppressions.xml</suppressionsLocation>
@@ -72,7 +72,7 @@
                 </configuration>
                 <executions>
                     <execution>
-                        <id>google-java-style</id>
+                        <id>java-style</id>
                         <phase>verify</phase>
                         <goals>
                             <goal>check</goal>

@@ -6,16 +6,16 @@ import org.springframework.web.bind.annotation.RestController;
 
 @RestController
 public class StatusController {
-  private final String applicationName;
+    private final String applicationName;
 
-  public StatusController(@Value("${spring.application.name}") String applicationName) {
-    this.applicationName = applicationName;
-  }
+    public StatusController(@Value("${spring.application.name}") String applicationName) {
+        this.applicationName = applicationName;
+    }
 
-  @GetMapping("/api/status")
-  public StatusResponse status() {
-    return new StatusResponse(applicationName, "UP");
-  }
+    @GetMapping("/api/status")
+    public StatusResponse status() {
+        return new StatusResponse(applicationName, "UP");
+    }
 
-  public record StatusResponse(String application, String status) {}
+    public record StatusResponse(String application, String status) {}
 }

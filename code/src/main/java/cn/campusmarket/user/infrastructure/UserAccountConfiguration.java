@@ -6,8 +6,8 @@ import org.springframework.context.annotation.Configuration;
 
 @Configuration(proxyBeanMethods = false)
 public class UserAccountConfiguration {
-  @Bean
-  AccessPolicy accessPolicy() {
-    return new AccessPolicy();
-  }
+    @Bean
+    AccessPolicy accessPolicy() {
+        return new AccessPolicy();
+    }
 }

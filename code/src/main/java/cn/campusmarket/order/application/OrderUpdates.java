@@ -15,63 +15,61 @@ import org.springframework.transaction.annotation.Transactional;
 @Component
 @Transactional(propagation = Propagation.MANDATORY)
 public class OrderUpdates {
-  public record Cancelled(UUID orderId) {}
+    public record Cancelled(UUID orderId) {}
 
-  private final OrderStore orders;
-  private final ProductStore products;
-  private final CancellationStore cancellations;
-  private final ApplicationEventPublisher events;
+    private final OrderStore orders;
+    private final ProductStore products;
+    private final CancellationStore cancellations;
+    private final ApplicationEventPublisher events;
 
-  public OrderUpdates(
-      OrderStore orders,
-      ProductStore products,
-      CancellationStore cancellations,
-      ApplicationEventPublisher events) {
-    this.orders = orders;
-    this.products = products;
-    this.cancellations = cancellations;
-    this.events = events;
-  }
-
-  public MarketOrder lock(UUID id) {
-    return orders.lock(id).orElseThrow(() -> new NoSuchElementException("Order does not exist"));
-  }
-
-  public void save(MarketOrder order, MarketOrder.Status before) {
-    if (order.status() != before && order.terminal()) {
-      var product = products.findForUpdate(order.identity().productId()).orElseThrow();
-      product.closeTrade(order.snapshot().quantity(), order.returnsStockOnClosure());
-      products.update(product, product.version());
+    public OrderUpdates(
+            OrderStore orders,
+            ProductStore products,
+            CancellationStore cancellations,
+            ApplicationEventPublisher events) {
+        this.orders = orders;
+        this.products = products;
+        this.cancellations = cancellations;
+        this.events = events;
     }
-    if (order.terminal()
-        || order.progress().paidAt() != null
-        || order.progress().receivedAt() != null
-        || order.hasLeftSeller()) {
-      Instant closed = order.progress().closedAt();
-      if (closed == null) {
-        closed = order.progress().paidAt();
-      }
-      if (closed == null) {
-        closed = order.progress().receivedAt();
-      }
-      if (closed == null) {
-        closed = order.progress().pickedUpAt();
-      }
-      if (closed == null) {
-        closed = order.progress().handedOverAt();
-      }
-      final Instant at = closed;
-      cancellations
-          .latest(order.identity().id())
-          .filter(request -> request.decision() == CancellationRequest.Decision.PENDING)
-          .ifPresent(
-              request ->
-                  cancellations.answer(
-                      request.id(), null, CancellationRequest.Decision.CLOSED, at));
+
+    public MarketOrder lock(UUID id) {
+        return orders.lock(id)
+                .orElseThrow(() -> new NoSuchElementException("Order does not exist"));
     }
-    orders.save(order);
-    if (before != MarketOrder.Status.CANCELLED && order.status() == MarketOrder.Status.CANCELLED) {
-      events.publishEvent(new Cancelled(order.identity().id()));
+
+    public void save(MarketOrder order, MarketOrder.Status before) {
+        if (order.status() != before && order.terminal()) {
+            releaseInventoryHold(order);
+        }
+        closePendingCancellation(order);
+        orders.save(order);
+        if (before != MarketOrder.Status.CANCELLED
+                && order.status() == MarketOrder.Status.CANCELLED) {
+            events.publishEvent(new Cancelled(order.identity().id()));
+        }
     }
-  }
+
+    private void releaseInventoryHold(MarketOrder order) {
+        var product = products.findForUpdate(order.identity().productId()).orElseThrow();
+        product.closeTrade(order.snapshot().quantity(), order.returnsStockOnClosure());
+        products.update(product, product.version());
+    }
+
+    private void closePendingCancellation(MarketOrder order) {
+        Instant closedAt = order.cancellationClosureTime();
+        if (closedAt == null) {
+            return;
+        }
+        cancellations
+                .latest(order.identity().id())
+                .filter(request -> request.decision() == CancellationRequest.Decision.PENDING)
+                .ifPresent(
+                        request ->
+                                cancellations.answer(
+                                        request.id(),
+                                        null,
+                                        CancellationRequest.Decision.CLOSED,
+                                        closedAt));
+    }
 }

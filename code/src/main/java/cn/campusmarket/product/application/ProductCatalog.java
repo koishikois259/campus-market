@@ -15,51 +15,51 @@ import org.springframework.transaction.annotation.Transactional;
 @Service
 @Transactional(readOnly = true)
 public class ProductCatalog {
-  private final ProductStore products;
-  private final UserAccountStore accounts;
-  private final AccessPolicy access;
+    private final ProductStore products;
+    private final UserAccountStore accounts;
+    private final AccessPolicy access;
 
-  public ProductCatalog(ProductStore products, UserAccountStore accounts, AccessPolicy access) {
-    this.products = products;
-    this.accounts = accounts;
-    this.access = access;
-  }
-
-  public List<ProductStore.Listing> search(OptionalLong viewerId, ProductQuery query) {
-    if (query.status() == Product.Status.PUBLISHED) {
-      return products.search(query, OptionalLong.empty());
+    public ProductCatalog(ProductStore products, UserAccountStore accounts, AccessPolicy access) {
+        this.products = products;
+        this.accounts = accounts;
+        this.access = access;
     }
-    Optional<UserAccount> viewer = loadViewer(viewerId);
-    if (access.canAdminister(viewer)) {
-      return products.search(query, OptionalLong.empty());
+
+    public List<ProductStore.Listing> search(OptionalLong viewerId, ProductQuery query) {
+        if (query.status() == Product.Status.PUBLISHED) {
+            return products.search(query, OptionalLong.empty());
+        }
+        Optional<UserAccount> viewer = loadViewer(viewerId);
+        if (access.canAdminister(viewer)) {
+            return products.search(query, OptionalLong.empty());
+        }
+        return viewer.map(user -> products.search(query, OptionalLong.of(user.id())))
+                .orElseGet(List::of);
     }
-    return viewer
-        .map(user -> products.search(query, OptionalLong.of(user.id())))
-        .orElseGet(List::of);
-  }
 
-  public Optional<Product> find(OptionalLong viewerId, UUID productId) {
-    Optional<UserAccount> viewer = loadViewer(viewerId);
-    return products
-        .find(productId)
-        .filter(
-            product ->
-                product.status() == Product.Status.PUBLISHED || canReadPrivate(viewer, product));
-  }
-
-  public List<ProductStore.ReviewEntry> reviewHistory(long viewerId, UUID productId) {
-    Optional<UserAccount> viewer = accounts.findById(viewerId);
-    if (products.find(productId).filter(product -> canReadPrivate(viewer, product)).isEmpty()) {
-      throw new SecurityException("Only the seller and administrators can read review history");
+    public Optional<Product> find(OptionalLong viewerId, UUID productId) {
+        Optional<UserAccount> viewer = loadViewer(viewerId);
+        return products.find(productId)
+                .filter(
+                        product ->
+                                product.status() == Product.Status.PUBLISHED
+                                        || canReadPrivate(viewer, product));
     }
-    return products.reviewHistory(productId);
-  }
 
-  private Optional<UserAccount> loadViewer(OptionalLong viewerId) {
-    return viewerId.isEmpty() ? Optional.empty() : accounts.findById(viewerId.getAsLong());
-  }
+    public List<ProductStore.ReviewEntry> reviewHistory(long viewerId, UUID productId) {
+        Optional<UserAccount> viewer = accounts.findById(viewerId);
+        if (products.find(productId).filter(product -> canReadPrivate(viewer, product)).isEmpty()) {
+            throw new SecurityException(
+                    "Only the seller and administrators can read review history");
+        }
+        return products.reviewHistory(productId);
+    }
 
-  private boolean canReadPrivate(Optional<UserAccount> viewer, Product product) {
-    return access.canAdminister(viewer) || access.canManageProduct(viewer, product.sellerId());
-  }
+    private Optional<UserAccount> loadViewer(OptionalLong viewerId) {
+        return viewerId.isEmpty() ? Optional.empty() : accounts.findById(viewerId.getAsLong());
+    }
+
+    private boolean canReadPrivate(Optional<UserAccount> viewer, Product product) {
+        return access.canAdminister(viewer) || access.canManageProduct(viewer, product.sellerId());
+    }
 }

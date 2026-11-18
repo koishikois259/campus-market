@@ -12,25 +12,25 @@ import org.springframework.stereotype.Component;
 @Component
 @EnableScheduling
 public class OrderDeadlineJob {
-  private static final Logger LOG = LoggerFactory.getLogger(OrderDeadlineJob.class);
-  private final OrderStore orders;
-  private final OrderService service;
-  private final Clock clock;
+    private static final Logger LOG = LoggerFactory.getLogger(OrderDeadlineJob.class);
+    private final OrderStore orders;
+    private final OrderService service;
+    private final Clock clock;
 
-  public OrderDeadlineJob(OrderStore orders, OrderService service, Clock clock) {
-    this.orders = orders;
-    this.service = service;
-    this.clock = clock;
-  }
-
-  @Scheduled(fixedDelay = 60_000, initialDelay = 60_000)
-  public void expireDueOrders() {
-    for (var id : orders.due(clock.instant(), 100)) {
-      try {
-        service.expire(id);
-      } catch (RuntimeException failure) {
-        LOG.warn("Could not expire order {}", id, failure);
-      }
+    public OrderDeadlineJob(OrderStore orders, OrderService service, Clock clock) {
+        this.orders = orders;
+        this.service = service;
+        this.clock = clock;
     }
-  }
+
+    @Scheduled(fixedDelay = 60_000, initialDelay = 60_000)
+    public void expireDueOrders() {
+        for (var id : orders.due(clock.instant(), 100)) {
+            try {
+                service.expire(id);
+            } catch (RuntimeException failure) {
+                LOG.warn("Could not expire order {}", id, failure);
+            }
+        }
+    }
 }
