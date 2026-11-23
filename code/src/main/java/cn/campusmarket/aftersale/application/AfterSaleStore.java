@@ -49,6 +49,10 @@ public interface AfterSaleStore {
 
     List<AfterSaleRequest> overdueSellerReplies(Instant now, int limit, int offset);
 
+    List<AfterSaleRequest> dueReplyReminders(Instant now, int limit);
+
+    boolean markReplyReminded(UUID requestId, Instant at);
+
     List<AfterSaleRequest> pendingOnlineRefunds(int limit);
 
     List<AfterSaleRequest> failedRefunds(int limit, int offset);

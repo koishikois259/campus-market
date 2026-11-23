@@ -1,5 +1,8 @@
 package cn.campusmarket.delivery.application;
 
+import cn.campusmarket.audit.application.Audited;
+import cn.campusmarket.audit.domain.OperationLog.Action;
+import cn.campusmarket.audit.domain.OperationLog.Subject;
 import cn.campusmarket.delivery.domain.DeliveryIssue;
 import cn.campusmarket.delivery.domain.DeliveryTask;
 import cn.campusmarket.order.application.OrderStore;
@@ -48,6 +51,7 @@ public class DeliveryService {
         this.clock = clock;
     }
 
+    @Audited(value = Action.DELIVERY_ASSIGNED, subject = Subject.ORDER)
     public DeliveryTask assign(long admin, UUID id, long courier) {
         requireAdmin(admin);
         var order = updates.lock(id);
@@ -68,6 +72,7 @@ public class DeliveryService {
         return task;
     }
 
+    @Audited(value = Action.DELIVERY_PICKED_UP, subject = Subject.ORDER)
     public DeliveryTask pickUp(long actor, UUID id) {
         var order = updates.lock(id);
         var task = taskFor(actor, id);
@@ -80,6 +85,7 @@ public class DeliveryService {
         return changed;
     }
 
+    @Audited(value = Action.DELIVERY_HANDED_OVER, subject = Subject.ORDER)
     public DeliveryTask handOver(long actor, UUID id) {
         var order = updates.lock(id);
         var task = taskFor(actor, id);
@@ -92,6 +98,7 @@ public class DeliveryService {
         return changed;
     }
 
+    @Audited(value = Action.DELIVERY_ISSUE_REPORTED, subject = Subject.ORDER, reason = 2)
     public DeliveryIssue reportTaskFailure(long courier, UUID id, String reason) {
         var order = updates.lock(id);
         var task = taskFor(courier, id);
@@ -102,6 +109,7 @@ public class DeliveryService {
         return report(order, courier, reason, false);
     }
 
+    @Audited(value = Action.DELIVERY_ISSUE_REPORTED, subject = Subject.ORDER, reason = 2)
     public DeliveryIssue reportNoCourier(long admin, UUID id, String reason) {
         requireAdmin(admin);
         var order = updates.lock(id);
@@ -112,6 +120,7 @@ public class DeliveryService {
         return report(order, admin, reason, false);
     }
 
+    @Audited(value = Action.DELIVERY_ISSUE_REPORTED, subject = Subject.ORDER, reason = 2)
     public DeliveryIssue reportCannotDeliver(long seller, UUID id, String reason) {
         var order = updates.lock(id);
         if (!access.canManageProduct(accounts.findById(seller), order.identity().sellerId())) {
@@ -124,6 +133,7 @@ public class DeliveryService {
         return report(order, seller, reason, true);
     }
 
+    @Audited(value = Action.DELIVERY_GOODS_CHECKED, subject = Subject.ORDER, reason = 4)
     public DeliveryIssue verifyGoods(
             long admin, UUID id, long issueId, DeliveryIssue.GoodsState state, String note) {
         requireAdmin(admin);
@@ -139,6 +149,7 @@ public class DeliveryService {
         return issue;
     }
 
+    @Audited(value = Action.DELIVERY_SWITCH_APPROVED, subject = Subject.ORDER)
     public DeliveryIssue agreeToMeetup(long actor, UUID id, long issueId) {
         var order = updates.lock(id);
         requireParticipant(actor, order);
@@ -158,6 +169,7 @@ public class DeliveryService {
         return issue;
     }
 
+    @Audited(value = Action.DELIVERY_CANCELLATION_REVIEWED, subject = Subject.ORDER, reason = 3)
     public DeliveryIssue cancelAfterReview(long admin, UUID id, long issueId, String note) {
         requireAdmin(admin);
         var order = updates.lock(id);

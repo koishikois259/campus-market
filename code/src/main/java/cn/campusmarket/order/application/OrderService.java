@@ -1,5 +1,8 @@
 package cn.campusmarket.order.application;
 
+import cn.campusmarket.audit.application.Audited;
+import cn.campusmarket.audit.domain.OperationLog.Action;
+import cn.campusmarket.audit.domain.OperationLog.Subject;
 import cn.campusmarket.order.domain.CancellationRequest;
 import cn.campusmarket.order.domain.MarketOrder;
 import cn.campusmarket.product.domain.TradeTerms;
@@ -39,6 +42,7 @@ public class OrderService {
         this.clock = clock;
     }
 
+    @Audited(value = Action.ORDER_ACCEPTED, subject = Subject.ORDER)
     public MarketOrder accept(long sellerId, UUID id) {
         var order = updates.lock(id);
         requireSeller(sellerId, order);
@@ -48,6 +52,7 @@ public class OrderService {
         return order;
     }
 
+    @Audited(value = Action.ORDER_REJECTED, subject = Subject.ORDER)
     public MarketOrder reject(long sellerId, UUID id) {
         var order = updates.lock(id);
         requireSeller(sellerId, order);
@@ -57,6 +62,7 @@ public class OrderService {
         return order;
     }
 
+    @Audited(value = Action.PLAN_PROPOSED, subject = Subject.ORDER)
     public MarketOrder propose(long actor, UUID id, TradeTerms.Option option) {
         var order = updates.lock(id);
         requireParticipant(actor, order);
@@ -65,6 +71,7 @@ public class OrderService {
         return order;
     }
 
+    @Audited(value = Action.PLAN_CONFIRMED, subject = Subject.ORDER)
     public MarketOrder confirm(long actor, UUID id, long version) {
         var order = updates.lock(id);
         requireParticipant(actor, order);
@@ -74,6 +81,7 @@ public class OrderService {
         return order;
     }
 
+    @Audited(value = Action.CANCELLATION_REQUESTED, subject = Subject.ORDER, reason = 2)
     public MarketOrder requestCancellation(long actor, UUID id, String reason) {
         var order = updates.lock(id);
         requireParticipant(actor, order);
@@ -115,6 +123,7 @@ public class OrderService {
         return order;
     }
 
+    @Audited(value = Action.CANCELLATION_ANSWERED, subject = Subject.ORDER)
     public MarketOrder answerCancellation(long actor, UUID id, long requestId, boolean agree) {
         var order = updates.lock(id);
         requireParticipant(actor, order);
@@ -151,6 +160,7 @@ public class OrderService {
         return order;
     }
 
+    @Audited(value = Action.RECEIPT_CONFIRMED, subject = Subject.ORDER)
     public MarketOrder confirmReceipt(long buyer, UUID id) {
         var order = updates.lock(id);
         requireParticipant(buyer, order);
@@ -163,6 +173,7 @@ public class OrderService {
         return order;
     }
 
+    @Audited(value = Action.MEETUP_HANDOVER_RECORDED, subject = Subject.ORDER)
     public MarketOrder recordMeetupHandover(long seller, UUID id) {
         var order = updates.lock(id);
         requireSeller(seller, order);
@@ -172,6 +183,7 @@ public class OrderService {
         return order;
     }
 
+    @Audited(value = Action.ORDER_EXPIRED, subject = Subject.ORDER, system = true)
     public boolean expire(UUID id) {
         var order = updates.lock(id);
         var before = order.status();

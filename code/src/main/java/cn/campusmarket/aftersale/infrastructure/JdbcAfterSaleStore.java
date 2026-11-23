@@ -145,6 +145,32 @@ public class JdbcAfterSaleStore implements AfterSaleStore {
     }
 
     @Override
+    public List<AfterSaleRequest> dueReplyReminders(Instant now, int limit) {
+        return jdbc.query(
+                """
+                SELECT * FROM after_sale_request
+                WHERE status = 'AWAITING_SELLER' AND submitted_at_utc <= ?
+                    AND reply_reminded_at_utc IS NULL
+                ORDER BY submitted_at_utc, id LIMIT ?
+                """,
+                (row, index) -> read(row),
+                utc(now.minus(48, ChronoUnit.HOURS)),
+                limit);
+    }
+
+    @Override
+    public boolean markReplyReminded(UUID requestId, Instant at) {
+        return jdbc.update(
+                        """
+                UPDATE after_sale_request SET reply_reminded_at_utc = ?
+                WHERE id = ? AND reply_reminded_at_utc IS NULL
+                """,
+                        utc(at),
+                        requestId.toString())
+                == 1;
+    }
+
+    @Override
     public List<AfterSaleRequest> pendingOnlineRefunds(int limit) {
         return jdbc.query(
                 """

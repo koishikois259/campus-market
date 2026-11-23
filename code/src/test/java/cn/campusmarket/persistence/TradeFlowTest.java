@@ -3,14 +3,22 @@ package cn.campusmarket.persistence;
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertFalse;
 import static org.junit.jupiter.api.Assertions.assertNotNull;
+import static org.junit.jupiter.api.Assertions.assertNull;
 import static org.junit.jupiter.api.Assertions.assertThrows;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
 import cn.campusmarket.CampusMarketApplication;
+import cn.campusmarket.administration.application.ModerationService;
+import cn.campusmarket.administration.application.TradeStatisticsService;
+import cn.campusmarket.administration.domain.Report;
 import cn.campusmarket.aftersale.application.AfterSaleRefundWork;
 import cn.campusmarket.aftersale.application.AfterSaleService;
 import cn.campusmarket.aftersale.application.AfterSaleStore;
 import cn.campusmarket.aftersale.domain.AfterSaleRequest.Status;
+import cn.campusmarket.aftersale.infrastructure.AfterSaleReminderJob;
+import cn.campusmarket.audit.application.AuditQuery;
+import cn.campusmarket.audit.application.AuditQueryService;
+import cn.campusmarket.audit.domain.OperationLog;
 import cn.campusmarket.delivery.application.DeliveryService;
 import cn.campusmarket.delivery.domain.DeliveryIssue;
 import cn.campusmarket.delivery.domain.DeliveryTask;
@@ -27,6 +35,7 @@ import cn.campusmarket.product.application.ProductService;
 import cn.campusmarket.product.application.ProductStore;
 import cn.campusmarket.product.domain.Product;
 import cn.campusmarket.product.domain.ProductDetails;
+import cn.campusmarket.product.domain.ProductImage;
 import cn.campusmarket.product.domain.ReviewDecision;
 import cn.campusmarket.product.domain.TradeTerms;
 import cn.campusmarket.reservation.application.ReservationService;
@@ -190,11 +199,22 @@ class TradeFlowTest {
                             WHERE o.product_id = ?
                             """,
                             id);
+                    sql.update(
+                            """
+                            DELETE r FROM market_report r
+                            LEFT JOIN market_order o ON o.id = r.order_id
+                            WHERE r.product_id = ? OR o.product_id = ?
+                            """,
+                            id,
+                            id);
                     sql.update("DELETE FROM market_order WHERE product_id = ?", id);
                     sql.update("DELETE FROM market_product_review WHERE product_id = ?", id);
                     sql.update("DELETE FROM market_product WHERE id = ?", id);
                 }
-                users.forEach(id -> sql.update("DELETE FROM market_user WHERE id = ?", id));
+                for (long id : users) {
+                    sql.update("DELETE FROM account_restriction WHERE user_id = ?", id);
+                    sql.update("DELETE FROM market_user WHERE id = ?", id);
+                }
             } finally {
                 app.close();
             }
@@ -291,7 +311,7 @@ class TradeFlowTest {
     void overdueReplyOnlyAllowsEscalationAndInspectionFailureNeedsAdminDecision() {
         var item = publish(1, false, TradeTerms.Confirmation.SKIPPED);
         UUID order = completedOffline(item, 1);
-        var request = afterSale().submit(buyer, order, UUID.randomUUID(), 1, "Wrong edition");
+        final var request = afterSale().submit(buyer, order, UUID.randomUUID(), 1, "Wrong edition");
         UUID id = request.claim().id();
         clock.advance(Duration.ofHours(48).minusSeconds(1));
         assertThrows(
@@ -1021,6 +1041,214 @@ class TradeFlowTest {
         assertThrows(IllegalStateException.class, () -> orders().accept(seller, id));
         assertThrows(IllegalStateException.class, () -> orders().confirm(buyer, id, 1));
         assertEquals(1, stock(item).details().availableQuantity());
+    }
+
+    @Test
+    void restrictsReportedProductWithoutDiscardingTheExistingPaidOrder() {
+        var item = publish(3, false, TradeTerms.Confirmation.SKIPPED);
+        var selection = online(TradeTerms.Delivery.MEETUP);
+        var reservation = request(item, selection, 1);
+        UUID order = reservations().reserve(buyer, reservation).identity().id();
+        orders().accept(seller, order);
+        payments().beginOnline(buyer, order).orElseThrow();
+        payments().applySimulatedResult(order, new BigDecimal("10.00"), true);
+
+        var moderation = app.getBean(ModerationService.class);
+        var evidence = List.of(new ProductImage("reports/test.png", "image/png", 120));
+        final var productReport =
+                moderation.submit(
+                        buyer,
+                        new Report.Submission(
+                                new Report.Target(Report.TargetType.PRODUCT, item.id()),
+                                Report.Category.DESCRIPTION_MISMATCH,
+                                "Wrong edition",
+                                evidence));
+        var tradeReport =
+                new Report.Submission(
+                        new Report.Target(Report.TargetType.ORDER, order),
+                        Report.Category.TRADE_CONDUCT,
+                        "Pickup instructions unclear",
+                        List.of());
+        assertThrows(SecurityException.class, () -> moderation.submit(courier, tradeReport));
+        final var filedTrade = moderation.submit(seller, tradeReport);
+        assertEquals(tradeReport, moderation.myReports(seller, 10, 0).get(0).submission());
+        assertEquals(evidence, moderation.myReports(buyer, 10, 0).get(0).submission().evidence());
+        assertEquals(2, moderation.pendingReports(admin, 10, 0).size());
+        assertThrows(
+                SecurityException.class,
+                () ->
+                        moderation.review(
+                                buyer,
+                                productReport.id(),
+                                Report.Decision.RESTRICT_PRODUCT,
+                                "Unverified decision"));
+        moderation.review(
+                admin, filedTrade.id(), Report.Decision.DISMISS, "Instructions clarified");
+        moderation.review(
+                admin, productReport.id(), Report.Decision.RESTRICT_PRODUCT, "Evidence verified");
+        assertTrue(moderation.pendingReports(admin, 10, 0).isEmpty());
+        assertEquals(
+                "Evidence verified", moderation.myReports(buyer, 10, 0).get(0).review().reason());
+        assertThrows(
+                IllegalStateException.class,
+                () ->
+                        moderation.review(
+                                admin,
+                                productReport.id(),
+                                Report.Decision.DISMISS,
+                                "Duplicate review"));
+        assertThrows(
+                IllegalStateException.class,
+                () -> reservations().reserve(courier, request(stock(item), selection, 1)));
+        assertEquals(order, reservations().reserve(buyer, reservation).identity().id());
+        assertEquals(
+                PaymentRecord.Capture.SUCCEEDED,
+                sql.queryForObject(
+                        "SELECT capture_state FROM order_payment WHERE order_id = ?",
+                        (row, index) -> PaymentRecord.Capture.valueOf(row.getString(1)),
+                        order.toString()));
+        assertEquals(MarketOrder.Status.COMPLETED, orders().confirmReceipt(buyer, order).status());
+    }
+
+    @Test
+    void adjustsAndReleasesAccountLimitsAndLetsTimedLimitsExpire() {
+        var item = publish(4, false, TradeTerms.Confirmation.SKIPPED);
+        final var selection = online(TradeTerms.Delivery.MEETUP);
+        var moderation = app.getBean(ModerationService.class);
+        var firstEnd = clock.instant().plus(Duration.ofHours(1));
+        assertThrows(
+                SecurityException.class,
+                () -> moderation.restrict(buyer, seller, firstEnd, "No authority"));
+        moderation.restrict(admin, seller, firstEnd, "Verified violation");
+        var productsService = app.getBean(ProductService.class);
+        var draft = productsService.createDraft(seller, item.details());
+        products.add(draft.id());
+        assertThrows(
+                SecurityException.class,
+                () -> productsService.submitForReview(seller, draft.id(), draft.version()));
+        assertThrows(
+                SecurityException.class,
+                () -> reservations().reserve(buyer, request(stock(item), selection, 1)));
+        clock.advance(Duration.ofMinutes(1));
+        moderation.restrict(admin, seller, firstEnd.plus(Duration.ofHours(1)), "Extended");
+        assertThrows(
+                SecurityException.class, () -> moderation.release(seller, seller, "Self release"));
+        clock.advance(Duration.ofMinutes(1));
+        moderation.release(admin, seller, "Seller corrected the listing");
+        assertEquals(
+                List.of("Seller corrected the listing", "Extended"),
+                moderation.accountHistory(admin, seller, 10, 0).stream()
+                        .map(limit -> limit.release().reason())
+                        .toList());
+        assertEquals(
+                Product.Status.PENDING_REVIEW,
+                productsService.submitForReview(seller, draft.id(), draft.version()).status());
+
+        moderation.restrict(admin, buyer, firstEnd, "Account under review");
+        assertThrows(
+                SecurityException.class,
+                () -> reservations().reserve(buyer, request(stock(item), selection, 1)));
+        clock.advance(Duration.between(clock.instant(), firstEnd));
+        assertEquals(
+                MarketOrder.Status.AWAITING_SELLER,
+                reservations().reserve(buyer, request(stock(item), selection, 1)).status());
+    }
+
+    @Test
+    void totalsUseCompletionTimeAndOnlySuccessfulRefunds() {
+        var item = publish(5, false, TradeTerms.Confirmation.SKIPPED);
+        var from = clock.instant();
+        final var until = from.plus(Duration.ofHours(1));
+        UUID completed = completedOnline(item, 3);
+        var selection = online(TradeTerms.Delivery.MEETUP);
+        var cancelled = reservations().reserve(buyer, request(stock(item), selection, 1));
+        orders().reject(seller, cancelled.identity().id());
+        reservations().reserve(courier, request(stock(item), selection, 1));
+        var gift = publish(2, true, TradeTerms.Confirmation.SKIPPED);
+        var meetup = new TradeTerms.Option(Optional.empty(), TradeTerms.Delivery.MEETUP);
+        UUID giftOrder = reserveAndAccept(gift, meetup);
+        orders().confirmReceipt(buyer, giftOrder);
+
+        var statistics = app.getBean(TradeStatisticsService.class);
+        UUID first = acceptedReturn(completed, 1);
+        final UUID second = acceptedReturn(completed, 1);
+        assertEquals(0, statistics.forSeller(seller, from, until).returnedQuantity());
+        failNextReturn.set(ReturnFundsChannel.Operation.REFUND);
+        assertEquals(
+                "ONLINE_REFUND_FAILED",
+                afterSale().processSimulatedRefund(completed, first).refundFailure());
+        assertEquals(0, statistics.forSeller(seller, from, until).returnedQuantity());
+        assertEquals(
+                Status.REFUNDED,
+                afterSale().retrySimulatedRefund(admin, completed, first).status());
+        afterSale().retrySimulatedRefund(admin, completed, first);
+
+        var totals = statistics.forSeller(seller, from, until);
+        assertEquals(3, totals.soldQuantity());
+        assertEquals(new BigDecimal("30.00"), totals.saleAmount());
+        assertEquals(1, totals.returnedQuantity());
+        assertEquals(new BigDecimal("10.00"), totals.refundAmount());
+        assertEquals(2, totals.netSoldQuantity());
+        assertEquals(new BigDecimal("20.00"), totals.netSaleAmount());
+        assertEquals(1, totals.giftQuantity());
+        assertEquals(totals, statistics.forPlatform(admin, seller, from, until));
+        assertEquals(totals, statistics.forPlatform(admin, null, from, until));
+        assertEquals(0, statistics.forSeller(buyer, from, until).soldQuantity());
+        assertEquals(0, statistics.forSeller(seller, null, from).soldQuantity());
+        assertThrows(
+                SecurityException.class, () -> statistics.forPlatform(seller, null, from, until));
+
+        afterSale().processSimulatedRefund(completed, second);
+        assertEquals(3, statistics.forSeller(seller, from, until).soldQuantity());
+        assertEquals(2, statistics.forSeller(seller, from, until).returnedQuantity());
+    }
+
+    @Test
+    void preservesFailedAttemptsAndOneAutomaticReminderWithRestrictedVisibility() {
+        var item = publish(3, false, TradeTerms.Confirmation.SKIPPED);
+        UUID order = completedOffline(item, 3);
+        final var request = afterSale().submit(buyer, order, UUID.randomUUID(), 1, "Wrong edition");
+        var at = clock.instant();
+        assertThrows(SecurityException.class, () -> orders().accept(courier, order));
+        var audit = app.getBean(AuditQueryService.class);
+        var denied =
+                new AuditQuery(
+                        courier,
+                        at,
+                        at.plusSeconds(1),
+                        OperationLog.Action.ORDER_ACCEPTED,
+                        order,
+                        20,
+                        0);
+        var failure = audit.search(admin, denied).get(0);
+        assertEquals(OperationLog.Result.REJECTED, failure.result());
+        assertTrue(failure.reason().contains("seller"));
+        assertTrue(audit.search(buyer, denied).isEmpty());
+        assertEquals(List.of(failure), audit.search(courier, denied));
+
+        var reminder =
+                new AuditQuery(
+                        null,
+                        null,
+                        null,
+                        OperationLog.Action.AFTER_SALE_OVERDUE_REMINDER,
+                        order,
+                        20,
+                        0);
+        var job = app.getBean(AfterSaleReminderJob.class);
+        job.remindOverdueReplies();
+        assertTrue(audit.search(admin, reminder).isEmpty());
+        clock.advance(Duration.ofHours(48));
+        job.remindOverdueReplies();
+        job.remindOverdueReplies();
+        var reminders = audit.search(seller, reminder);
+        assertEquals(1, reminders.size());
+        assertEquals(request.claim().id().toString(), reminders.get(0).subjectId());
+        assertNull(reminders.get(0).actorId());
+        assertTrue(audit.search(anotherCourier, reminder).isEmpty());
+        assertEquals(Status.AWAITING_SELLER, afterSale().forOrder(buyer, order).get(0).status());
+        clock.advance(Duration.ofDays(180));
+        assertEquals(List.of(failure), audit.search(admin, denied));
     }
 
     private long account() {

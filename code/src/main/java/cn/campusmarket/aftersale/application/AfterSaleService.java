@@ -5,6 +5,9 @@ import cn.campusmarket.aftersale.application.AfterSaleStore.Activity;
 import cn.campusmarket.aftersale.domain.AfterSaleRequest;
 import cn.campusmarket.aftersale.domain.AfterSaleRequest.Status;
 import cn.campusmarket.aftersale.domain.ReturnEligibility;
+import cn.campusmarket.audit.application.Audited;
+import cn.campusmarket.audit.domain.OperationLog;
+import cn.campusmarket.audit.domain.OperationLog.Subject;
 import cn.campusmarket.order.application.OrderStore;
 import cn.campusmarket.order.application.OrderUpdates;
 import cn.campusmarket.order.domain.CancellationRequest;
@@ -57,6 +60,10 @@ public class AfterSaleService {
         this.clock = clock;
     }
 
+    @Audited(
+            value = OperationLog.Action.AFTER_SALE_SUBMITTED,
+            subject = Subject.AFTER_SALE,
+            reason = 4)
     public AfterSaleRequest submit(
             long buyer, UUID orderId, UUID submissionId, int quantity, String reason) {
         Objects.requireNonNull(submissionId, "Submission ID is required");
@@ -95,6 +102,10 @@ public class AfterSaleService {
         append(request, actor, Action.COMMENTED, CancellationRequest.requiredReason(note));
     }
 
+    @Audited(
+            value = OperationLog.Action.AFTER_SALE_SELLER_REPLIED,
+            subject = Subject.AFTER_SALE,
+            reason = 4)
     public AfterSaleRequest reply(
             long seller, UUID orderId, UUID requestId, boolean approve, String reason) {
         requireSeller(seller, updates.lock(orderId));
@@ -106,6 +117,10 @@ public class AfterSaleService {
                 note);
     }
 
+    @Audited(
+            value = OperationLog.Action.AFTER_SALE_ESCALATED,
+            subject = Subject.AFTER_SALE,
+            reason = 3)
     public AfterSaleRequest escalate(long buyer, UUID orderId, UUID requestId, String reason) {
         requireBuyer(buyer, updates.lock(orderId));
         return save(
@@ -124,6 +139,10 @@ public class AfterSaleService {
                 null);
     }
 
+    @Audited(
+            value = OperationLog.Action.AFTER_SALE_REVIEWED,
+            subject = Subject.AFTER_SALE,
+            reason = 4)
     public AfterSaleRequest decide(
             long admin, UUID orderId, UUID requestId, boolean approve, String reason) {
         requireAdmin(admin);
@@ -135,6 +154,10 @@ public class AfterSaleService {
                 CancellationRequest.requiredReason(reason));
     }
 
+    @Audited(
+            value = OperationLog.Action.AFTER_SALE_RETURN_RECORDED,
+            subject = Subject.AFTER_SALE,
+            reason = 3)
     public AfterSaleRequest recordReturn(long buyer, UUID orderId, UUID requestId, String details) {
         requireBuyer(buyer, updates.lock(orderId));
         return save(
@@ -144,6 +167,10 @@ public class AfterSaleService {
                 CancellationRequest.requiredReason(details));
     }
 
+    @Audited(
+            value = OperationLog.Action.AFTER_SALE_INSPECTED,
+            subject = Subject.AFTER_SALE,
+            reason = 4)
     public AfterSaleRequest inspect(
             long seller, UUID orderId, UUID requestId, boolean accepted, String details) {
         requireSeller(seller, updates.lock(orderId));
@@ -154,6 +181,10 @@ public class AfterSaleService {
                 CancellationRequest.requiredReason(details));
     }
 
+    @Audited(
+            value = OperationLog.Action.AFTER_SALE_INSPECTION_REVIEWED,
+            subject = Subject.AFTER_SALE,
+            reason = 4)
     public AfterSaleRequest resolveInspectionException(
             long admin, UUID orderId, UUID requestId, boolean reopenInspection, String decision) {
         requireAdmin(admin);
@@ -165,6 +196,7 @@ public class AfterSaleService {
                 CancellationRequest.requiredReason(decision));
     }
 
+    @Audited(value = OperationLog.Action.AFTER_SALE_REFUNDED_OFFLINE, subject = Subject.AFTER_SALE)
     public AfterSaleRequest confirmOfflineRefund(long buyer, UUID orderId, UUID requestId) {
         var order = updates.lock(orderId);
         requireBuyer(buyer, order);
@@ -179,6 +211,9 @@ public class AfterSaleService {
         return save(request.refunded(clock.instant()), buyer, Action.REFUNDED_OFFLINE, null);
     }
 
+    @Audited(
+            value = OperationLog.Action.AFTER_SALE_SELLER_FUNDS_CONFIRMED,
+            subject = Subject.AFTER_SALE)
     public AfterSaleRequest confirmSimulatedSellerFunds(long seller, UUID orderId, UUID requestId) {
         var order = updates.lock(orderId);
         requireSeller(seller, order);
@@ -199,10 +234,15 @@ public class AfterSaleService {
     }
 
     /** Internal worker entry point for the simulation. Can be invoked explicitly without HTTP. */
+    @Audited(
+            value = OperationLog.Action.AFTER_SALE_REFUNDED_SIMULATED,
+            subject = Subject.AFTER_SALE,
+            system = true)
     public AfterSaleRequest processSimulatedRefund(UUID orderId, UUID requestId) {
         return processRefund(updates.lock(orderId), requestId, null);
     }
 
+    @Audited(value = OperationLog.Action.AFTER_SALE_REFUND_RETRIED, subject = Subject.AFTER_SALE)
     public AfterSaleRequest retrySimulatedRefund(long admin, UUID orderId, UUID requestId) {
         requireAdmin(admin);
         return processRefund(updates.lock(orderId), requestId, admin);
@@ -275,6 +315,19 @@ public class AfterSaleService {
         requireReader(actor, orderId);
         load(orderId, requestId);
         return store.history(requestId);
+    }
+
+    @Audited(
+            value = OperationLog.Action.AFTER_SALE_OVERDUE_REMINDER,
+            subject = Subject.AFTER_SALE,
+            system = true)
+    public boolean remindOverdueReply(UUID orderId, UUID requestId) {
+        updates.lock(orderId);
+        var request = load(orderId, requestId);
+        var now = clock.instant();
+        return request.status() == Status.AWAITING_SELLER
+                && !now.isBefore(request.sellerReplyDeadline())
+                && store.markReplyReminded(requestId, now);
     }
 
     @Transactional(readOnly = true)

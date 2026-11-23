@@ -1,5 +1,8 @@
 package cn.campusmarket.payment.application;
 
+import cn.campusmarket.audit.application.Audited;
+import cn.campusmarket.audit.domain.OperationLog.Action;
+import cn.campusmarket.audit.domain.OperationLog.Subject;
 import cn.campusmarket.order.application.OrderUpdates;
 import cn.campusmarket.order.domain.MarketOrder;
 import cn.campusmarket.payment.domain.PaymentRecord;
@@ -43,6 +46,7 @@ public class PaymentService {
         this.clock = clock;
     }
 
+    @Audited(value = Action.PAYMENT_STARTED, subject = Subject.ORDER)
     public Optional<PaymentRecord> beginOnline(long buyer, UUID orderId) {
         var order = updates.lock(orderId);
         requireBuyer(buyer, order);
@@ -68,6 +72,7 @@ public class PaymentService {
     }
 
     /** Only the local simulation calls this method. It is not a callback endpoint. */
+    @Audited(value = Action.PAYMENT_SIMULATED, subject = Subject.ORDER, system = true)
     public PaymentRecord applySimulatedResult(UUID orderId, BigDecimal amount, boolean succeeded) {
         var order = updates.lock(orderId);
         var payment =
@@ -103,6 +108,7 @@ public class PaymentService {
         return payments.find(orderId).orElseThrow();
     }
 
+    @Audited(value = Action.PAYMENT_OFFLINE_CONFIRMED, subject = Subject.ORDER)
     public MarketOrder confirmOffline(long seller, UUID orderId) {
         var order = updates.lock(orderId);
         if (!access.canManageProduct(accounts.findById(seller), order.identity().sellerId())) {
@@ -114,10 +120,12 @@ public class PaymentService {
         return order;
     }
 
+    @Audited(value = Action.FUNDS_PROCESSED, subject = Subject.ORDER, system = true)
     public Optional<PaymentRecord> processPending(UUID orderId) {
         return process(updates.lock(orderId), false);
     }
 
+    @Audited(value = Action.FUNDS_RETRIED, subject = Subject.ORDER)
     public Optional<PaymentRecord> retry(long admin, UUID orderId) {
         requireAdmin(admin);
         return process(updates.lock(orderId), true);

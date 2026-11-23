@@ -1,5 +1,9 @@
 package cn.campusmarket.reservation.application;
 
+import cn.campusmarket.administration.application.TradingRestrictions;
+import cn.campusmarket.audit.application.Audited;
+import cn.campusmarket.audit.domain.OperationLog.Action;
+import cn.campusmarket.audit.domain.OperationLog.Subject;
 import cn.campusmarket.order.application.OrderStore;
 import cn.campusmarket.order.domain.MarketOrder;
 import cn.campusmarket.order.domain.OrderSnapshot;
@@ -41,21 +45,25 @@ public class ReservationService {
     private final UserAccountStore accounts;
     private final AccessPolicy access;
     private final Clock clock;
+    private final TradingRestrictions restrictions;
 
     public ReservationService(
             ProductStore products,
             OrderStore orders,
             UserAccountStore accounts,
             AccessPolicy access,
-            Clock clock) {
+            Clock clock,
+            TradingRestrictions restrictions) {
         this.products = products;
         this.orders = orders;
         this.accounts = accounts;
         this.access = access;
         this.clock = clock;
+        this.restrictions = restrictions;
     }
 
     @Transactional(isolation = Isolation.READ_COMMITTED)
+    @Audited(value = Action.ORDER_RESERVED, subject = Subject.ORDER)
     public MarketOrder reserve(long buyerId, Request request) {
         var buyer = accounts.findById(buyerId);
         if (buyer.isEmpty()) {
@@ -75,6 +83,7 @@ public class ReservationService {
         if (!access.canReserveProduct(buyer, product.sellerId())) {
             throw new SecurityException("Cannot reserve your own product");
         }
+        restrictions.requireReservationAllowed(product.id(), buyerId, product.sellerId());
         product.reserve(request.version(), request.quantity());
         var snapshot = OrderSnapshot.capture(product, request.quantity(), request.selection());
         if (snapshot.terms().unitPrice().compareTo(request.price()) != 0) {

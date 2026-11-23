@@ -1,5 +1,9 @@
 package cn.campusmarket.product.application;
 
+import cn.campusmarket.administration.application.TradingRestrictions;
+import cn.campusmarket.audit.application.Audited;
+import cn.campusmarket.audit.domain.OperationLog.Action;
+import cn.campusmarket.audit.domain.OperationLog.Subject;
 import cn.campusmarket.product.domain.Product;
 import cn.campusmarket.product.domain.ProductDetails;
 import cn.campusmarket.product.domain.ReviewDecision;
@@ -19,10 +23,17 @@ public class ProductService {
     private final UserAccountStore accounts;
     private final AccessPolicy access;
 
-    public ProductService(ProductStore products, UserAccountStore accounts, AccessPolicy access) {
+    private final TradingRestrictions restrictions;
+
+    public ProductService(
+            ProductStore products,
+            UserAccountStore accounts,
+            AccessPolicy access,
+            TradingRestrictions restrictions) {
         this.products = products;
         this.accounts = accounts;
         this.access = access;
+        this.restrictions = restrictions;
     }
 
     @Transactional
@@ -42,26 +53,39 @@ public class ProductService {
     }
 
     @Transactional
+    @Audited(value = Action.PRODUCT_REVISED, subject = Subject.PRODUCT)
     public Product revise(long actorId, UUID productId, long version, ProductDetails details) {
         return updateOwned(actorId, productId, product -> product.revise(version, details));
     }
 
     @Transactional
+    @Audited(value = Action.PRODUCT_SUBMITTED_FOR_REVIEW, subject = Subject.PRODUCT)
     public Product submitForReview(long actorId, UUID productId, long version) {
-        return updateOwned(actorId, productId, product -> product.submitForReview(version));
+        return updateOwned(
+                actorId,
+                productId,
+                product -> {
+                    restrictions.requireAccountUnrestricted(actorId);
+                    product.submitForReview(version);
+                });
     }
 
     @Transactional
+    @Audited(value = Action.PRODUCT_WITHDRAWN, subject = Subject.PRODUCT)
     public Product withdraw(long actorId, UUID productId, long version) {
         return updateOwned(actorId, productId, product -> product.withdraw(version));
     }
 
     @Transactional
+    @Audited(value = Action.PRODUCT_REVIEWED, subject = Subject.PRODUCT)
     public Product review(long actorId, UUID productId, long version, ReviewDecision decision) {
         if (!access.canAdminister(accounts.findById(actorId))) {
             throw new SecurityException("Only administrators can review products");
         }
         Product product = loadForUpdate(productId);
+        if (decision.outcome() == ReviewDecision.Outcome.APPROVED) {
+            restrictions.requireAccountUnrestricted(product.sellerId());
+        }
         product.applyReview(version, decision);
         products.update(product, version);
         products.appendReview(productId, version, actorId, decision);
