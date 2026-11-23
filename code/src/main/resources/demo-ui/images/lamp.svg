@@ -1,0 +1,11 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="732 388 302 146" role="img">
+<title>暖光台灯</title>
+<rect x="732" y="388" width="302" height="146" rx="12" fill="#EEEADF"/>
+<g transform="translate(803.3636363636364 401.27272727272725) scale(0.6636363636363637)">
+<rect x="57" y="156" width="132" height="13" rx="7" fill="#B7AD8F"/>
+<path d="M124 155 L124 86 L172 43" fill="none" stroke="#A89B79" stroke-width="9" stroke-linecap="round" stroke-linejoin="round"/>
+<path d="M137 39 L173 27 L202 65 L148 86 Z" fill="#F8F5DD"/>
+<path d="M147 87 L203 66" fill="none" stroke="#D8CFAE" stroke-width="3" stroke-linecap="round" stroke-linejoin="round"/>
+<circle cx="171" cy="44" r="5" fill="#A89B79"/>
+</g>
+</svg>

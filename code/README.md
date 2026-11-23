@@ -88,4 +88,12 @@ Invoke-RestMethod http://127.0.0.1:8080/api/status
 
 售后也通过 `TradeFlowTest` 验证。V10 增加 `after_sale_request`、`after_sale_activity` 和 `simulated_return_fund_effect`，分别保存申请、处理记录和模拟退款资金效果。测试通过应用服务推进售后，模拟退款批次可通过 `AfterSaleRefundWork.processPending(...)` 显式执行。
 
-平台管理通过同一组测试验证。V11 增加举报、限期账号限制和操作日志。举报、统计和日志查询的入口分别为 `ModerationService`、`TradeStatisticsService`、`AuditQueryService`。演示入口计划采用图形化 UI，线上资金流程使用模拟渠道。
+平台管理通过同一组测试验证。V11 增加举报、限期账号限制和操作日志。举报、统计和日志查询的入口分别为 `ModerationService`、`TradeStatisticsService`、`AuditQueryService`。
+
+## 在 IntelliJ 启动图形化演示
+
+1. 在 MySQL Workbench 或终端使用有建库权限的账号，执行 `CREATE DATABASE IF NOT EXISTS campus_market_demo CHARACTER SET utf8mb4;`。让应用使用的 MySQL 账号拥有该库的迁移和读写权限。
+2. 在 IntelliJ 的 `CampusMarketApplication` 运行配置中，把「有效配置文件」设为 `demo`。也可在程序实参中填写 `--spring.profiles.active=demo`。沿用 `CAMPUS_MARKET_DB_USER` 和 `CAMPUS_MARKET_DB_PASSWORD`。本机 MySQL 使用非默认端口时，设置 `CAMPUS_MARKET_DEMO_DB_URL=jdbc:mysql://127.0.0.1:实际端口/campus_market_demo`。
+3. 启动后访问 [校园集市演示](http://127.0.0.1:8080/demo/index.html)。首次启动会迁移演示库并准备样例商品，后续操作保存在该库。
+
+可用高等数学教材演示免方案确认流程。以买方预约，切换到卖方接受，再用买方模拟付款。卖方登记见面交件后，买方确认收货。无线头戴式耳机样例用于演示含确认阶段，先由卖方接受，随后双方确认同一个方案。线上付款和结算使用模拟渠道。浏览器右上角的演示身份选择器用于本地演示。

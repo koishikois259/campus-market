@@ -1,0 +1,11 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="406 388 302 146" role="img">
+<title>无线耳机</title>
+<rect x="406" y="388" width="302" height="146" rx="12" fill="#ECEAE5"/>
+<g transform="translate(477.3636363636364 401.27272727272725) scale(0.6636363636363637)">
+<path d="M65 107 V83 C65 13 177 13 177 83 V108" fill="none" stroke="#575B58" stroke-width="19" stroke-linecap="round" stroke-linejoin="round"/>
+<rect x="48" y="88" width="40" height="69" rx="16" fill="#343C38"/>
+<rect x="153" y="88" width="40" height="69" rx="16" fill="#343C38"/>
+<rect x="56" y="98" width="19" height="48" rx="8" fill="#757D76"/>
+<rect x="166" y="98" width="19" height="48" rx="8" fill="#757D76"/>
+</g>
+</svg>
