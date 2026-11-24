@@ -67,6 +67,7 @@ import org.springframework.boot.WebApplicationType;
 import org.springframework.boot.builder.SpringApplicationBuilder;
 import org.springframework.context.ConfigurableApplicationContext;
 import org.springframework.context.support.GenericApplicationContext;
+import org.springframework.dao.DataAccessException;
 import org.springframework.jdbc.core.JdbcTemplate;
 
 @EnabledIfEnvironmentVariable(
@@ -1527,6 +1528,137 @@ class TradeFlowTest {
             pool.shutdownNow();
             assertTrue(pool.awaitTermination(10, TimeUnit.SECONDS), "Workers did not stop");
         }
+    }
+
+    @Test
+    void skipAcceptanceRequiresSkippingConfirmationInJavaAndMysql() {
+        assertThrows(
+                IllegalArgumentException.class,
+                () ->
+                        new TradeTerms(
+                                TradeTerms.Type.SALE,
+                                BigDecimal.TEN,
+                                TradeTerms.AfterSale.SUPPORTED,
+                                TradeTerms.Confirmation.REQUIRED,
+                                Set.of(),
+                                Set.of(),
+                                TradeTerms.Acceptance.SKIPPED));
+        var published = publish(1, false, TradeTerms.Confirmation.REQUIRED);
+        var violation =
+                assertThrows(
+                        DataAccessException.class,
+                        () ->
+                                sql.update(
+                                        "UPDATE market_product SET acceptance_mode = 'SKIPPED'"
+                                                + " WHERE id = ?",
+                                        published.id().toString()));
+        assertTrue(
+                violation
+                        .getMostSpecificCause()
+                        .getMessage()
+                        .contains("ck_market_product_acceptance"));
+    }
+
+    @Test
+    void skipAcceptanceStartsOnlinePaymentImmediatelyAndReplaysShareTheDeadline() throws Exception {
+        var item = publishWithoutAcceptance(TradeTerms.Type.SALE, 2);
+        var request = request(item, online(TradeTerms.Delivery.MEETUP), 1);
+        var orders = concurrently(16, index -> reservations().reserve(buyer, request));
+        var order = orders.get(0);
+        var id = order.identity().id();
+
+        assertTrue(
+                orders.stream()
+                        .allMatch(
+                                replay ->
+                                        replay.identity().id().equals(id)
+                                                && replay.status()
+                                                        == MarketOrder.Status.AWAITING_PAYMENT));
+        assertEquals(1, stock(item).details().availableQuantity());
+        assertEquals(1, stock(item).activeTradeCount());
+        assertEquals(clock.instant(), order.progress().acceptedAt());
+        assertEquals(clock.instant().plus(Duration.ofMinutes(30)), order.paymentDeadline());
+        assertNull(order.acceptanceDeadline());
+        assertEquals(0, effects(id, "CAPTURE"));
+        assertEquals(order.paymentDeadline(), orders().find(buyer, id).paymentDeadline());
+        assertEquals(
+                TradeTerms.Acceptance.SKIPPED,
+                orders().find(buyer, id).snapshot().terms().acceptance());
+        assertEquals(
+                order.snapshot().total(), payments().beginOnline(buyer, id).orElseThrow().amount());
+
+        clock.advance(Duration.ofMinutes(30));
+        assertTrue(orders().expire(id));
+        assertEquals(2, stock(item).details().availableQuantity());
+        assertEquals(MarketOrder.Status.CANCELLED, reservations().reserve(buyer, request).status());
+    }
+
+    @Test
+    void skipAcceptanceUsesSelectedOfflinePaymentOrGiftDeliveryWithoutCapture() {
+        var sale = publishWithoutAcceptance(TradeTerms.Type.SALE, 1);
+        var offline =
+                new TradeTerms.Option(
+                        Optional.of(TradeTerms.Payment.IN_PERSON), TradeTerms.Delivery.MEETUP);
+        var order = reservations().reserve(buyer, request(sale, offline, 1));
+        assertEquals(MarketOrder.Status.AWAITING_DELIVERY, order.status());
+        assertEquals(TradeTerms.Payment.IN_PERSON, order.paymentMethod());
+        assertNull(order.paymentDeadline());
+        assertEquals(0, effects(order.identity().id(), "CAPTURE"));
+
+        var gift = publishWithoutAcceptance(TradeTerms.Type.GIFT, 1);
+        var meetup = new TradeTerms.Option(Optional.empty(), TradeTerms.Delivery.MEETUP);
+        var delivery = reservations().reserve(buyer, request(gift, meetup, 1));
+        assertEquals(MarketOrder.Status.AWAITING_DELIVERY, delivery.status());
+        assertNull(delivery.paymentMethod());
+        assertNull(delivery.paymentDeadline());
+    }
+
+    @Test
+    void legacyOrderSnapshotWithoutAcceptanceStillWaitsForSeller() {
+        var item = publish(1, false, TradeTerms.Confirmation.SKIPPED);
+        var reserved =
+                reservations().reserve(buyer, request(item, online(TradeTerms.Delivery.MEETUP), 1));
+        UUID id = reserved.identity().id();
+        sql.update(
+                """
+                UPDATE market_order SET snapshot = JSON_REMOVE(snapshot, '$.terms.acceptance')
+                WHERE id = ?
+                """,
+                id.toString());
+
+        var legacy = orders().find(buyer, id);
+        assertEquals(TradeTerms.Acceptance.REQUIRED, legacy.snapshot().terms().acceptance());
+        assertEquals(MarketOrder.Status.AWAITING_SELLER, legacy.status());
+        assertEquals(MarketOrder.Status.AWAITING_PAYMENT, orders().accept(seller, id).status());
+    }
+
+    private Product publishWithoutAcceptance(TradeTerms.Type type, int quantity) {
+        boolean gift = type == TradeTerms.Type.GIFT;
+        var terms =
+                new TradeTerms(
+                        type,
+                        gift ? BigDecimal.ZERO : BigDecimal.TEN,
+                        gift ? null : TradeTerms.AfterSale.SUPPORTED,
+                        TradeTerms.Confirmation.SKIPPED,
+                        gift
+                                ? Set.of()
+                                : Set.of(TradeTerms.Payment.ONLINE, TradeTerms.Payment.IN_PERSON),
+                        Set.of(TradeTerms.Delivery.MEETUP),
+                        TradeTerms.Acceptance.SKIPPED);
+        var details =
+                new ProductDetails(
+                        "Direct purchase sample",
+                        "Unused demo item",
+                        "Books",
+                        ProductDetails.Condition.NEW_UNUSED,
+                        null,
+                        List.of(),
+                        quantity,
+                        terms);
+        var service = app.getBean(ProductService.class);
+        var pending = service.submitNewListing(seller, details);
+        products.add(pending.id());
+        return service.review(admin, pending.id(), pending.version(), ReviewDecision.approval());
     }
 
     private long account() {

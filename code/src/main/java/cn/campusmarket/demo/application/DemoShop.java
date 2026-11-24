@@ -21,7 +21,8 @@ import org.springframework.transaction.annotation.Transactional;
 public class DemoShop implements ApplicationRunner {
     public enum Persona {
         BUYER("zhou@campus.example", "周同学", "买方"),
-        SELLER("lin@campus.example", "林同学", "卖方");
+        SELLER("lin@campus.example", "林同学", "卖方"),
+        ADMIN("review@campus.example", "审核员", "管理员");
 
         private final String email;
         private final String label;
@@ -36,7 +37,6 @@ public class DemoShop implements ApplicationRunner {
 
     public record Viewer(Persona persona, String label, String role, long accountId) {}
 
-    private static final String ADMIN_EMAIL = "review@campus.example";
     private final JdbcTemplate jdbc;
     private final UserAccountStore accounts;
     private final ProductService products;
@@ -56,7 +56,7 @@ public class DemoShop implements ApplicationRunner {
         }
         long seller = accounts.findOrCreateVerifiedAccount(Persona.SELLER.email).id();
         accounts.findOrCreateVerifiedAccount(Persona.BUYER.email);
-        long admin = accounts.findOrCreateVerifiedAccount(ADMIN_EMAIL).id();
+        long admin = accounts.findOrCreateVerifiedAccount(Persona.ADMIN.email).id();
         jdbc.update(
                 """
                 INSERT INTO market_user_role (user_id, role_name) VALUES (?, 'ADMIN')

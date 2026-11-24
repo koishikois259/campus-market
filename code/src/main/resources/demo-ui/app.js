@@ -1,5 +1,6 @@
 import { api } from "./api.js";
 import { marketPage, productPage } from "./catalog.js";
+import { publishPage, reviewPage } from "./listings.js";
 import { orderPage, tradesPage } from "./trades.js";
 import { escape } from "./ui.js";
 
@@ -19,7 +20,9 @@ function announce(message) {
 async function render() {
     const current = ++version;
     const [page, id] = (location.hash.slice(1) || "market").split("/");
-    const nav = page === "order" || page === "orders" ? "orders" : "market";
+    const nav = { product: "market", order: "orders" }[page] ?? page;
+    document.querySelector('[data-nav="publish"]').hidden = viewer.persona !== "SELLER";
+    document.querySelector('[data-nav="review"]').hidden = viewer.persona !== "ADMIN";
     document.querySelectorAll("[data-nav]").forEach(link => {
         if (link.dataset.nav === nav) link.setAttribute("aria-current", "page");
         else link.removeAttribute("aria-current");
@@ -39,6 +42,8 @@ async function render() {
         if (page === "product" && id) await productPage(context, id);
         else if (page === "order" && id) await orderPage(context, id);
         else if (page === "orders") await tradesPage(context);
+        else if (page === "publish" && viewer.persona === "SELLER") publishPage(context);
+        else if (page === "review" && viewer.persona === "ADMIN") await reviewPage(context);
         else await marketPage(context);
     } catch (failure) {
         context.show(`<div class="panel stack"><h1>暂时无法打开此页面</h1>
@@ -62,7 +67,12 @@ persona.addEventListener("change", async () => {
     try {
         viewer = await api.switchViewer(persona.value);
         announce(`已切换为${viewer.label}（${viewer.role}）`);
-        await render();
+        if ((location.hash === "#publish" && viewer.persona !== "SELLER")
+            || (location.hash === "#review" && viewer.persona !== "ADMIN")) {
+            location.hash = "#market";
+        } else {
+            await render();
+        }
     } catch (failure) {
         persona.value = viewer.persona;
         announce(failure.message);

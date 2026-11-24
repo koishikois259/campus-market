@@ -10,6 +10,7 @@ import cn.campusmarket.audit.domain.OperationLog.Result;
 import cn.campusmarket.audit.domain.OperationLog.Subject;
 import cn.campusmarket.order.domain.MarketOrder;
 import cn.campusmarket.payment.domain.PaymentRecord;
+import cn.campusmarket.product.domain.Product;
 import cn.campusmarket.product.domain.ReviewDecision;
 import cn.campusmarket.reservation.application.ReservationService;
 import java.time.Clock;
@@ -228,6 +229,9 @@ final class AuditInterceptor implements MethodInterceptor {
                 return target.type() == Report.TargetType.ORDER
                         ? new Target(Subject.ORDER, target.id().toString(), target.id())
                         : new Target(Subject.PRODUCT, target.id().toString(), null);
+            }
+            if (value instanceof Product product) {
+                return new Target(subject, product.id().toString(), null);
             }
             if (object instanceof ReservationService.Request request) {
                 return new Target(Subject.PRODUCT, request.productId().toString(), null);

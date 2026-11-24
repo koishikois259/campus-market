@@ -32,7 +32,8 @@ public class JdbcProductStore implements ProductStore {
             SELECT id, seller_id, version, status, title, description, category, item_condition,
                    wear_notes, images, available_quantity, active_trade_count,
                    relist_remaining_limit, trade_type, unit_price,
-                   after_sale, confirmation_mode, payment_methods, delivery_methods
+                   after_sale, confirmation_mode, acceptance_mode, payment_methods,
+                   delivery_methods
             FROM market_product WHERE id = :id
             """;
     private static final String INSERT_PRODUCT =
@@ -40,11 +41,12 @@ public class JdbcProductStore implements ProductStore {
             INSERT INTO market_product
               (id, seller_id, version, status, title, description, category, item_condition,
                wear_notes, images, available_quantity, relist_remaining_limit, trade_type,
-               unit_price, after_sale, confirmation_mode, payment_methods, delivery_methods)
+               unit_price, after_sale, confirmation_mode, acceptance_mode, payment_methods,
+               delivery_methods)
             VALUES
               (:id, :seller, :version, :status, :title, :description, :category, :condition,
                :wear, :images, :quantity, :relistLimit, :type, :price, :afterSale, :confirmation,
-               :payments, :deliveries)
+               :acceptance, :payments, :deliveries)
             """;
     private static final String UPDATE_PRODUCT =
             """
@@ -56,6 +58,7 @@ public class JdbcProductStore implements ProductStore {
               relist_remaining_limit = :relistLimit,
               trade_type = :type, unit_price = :price,
               after_sale = :afterSale, confirmation_mode = :confirmation,
+              acceptance_mode = :acceptance,
               payment_methods = :payments, delivery_methods = :deliveries
             WHERE id = :id AND version = :previousVersion
             """;
@@ -193,7 +196,8 @@ public class JdbcProductStore implements ProductStore {
                         enumValue(rows, "after_sale", TradeTerms.AfterSale.class),
                         enumValue(rows, "confirmation_mode", TradeTerms.Confirmation.class),
                         readJson(rows.getString("payment_methods"), PAYMENTS),
-                        readJson(rows.getString("delivery_methods"), DELIVERIES));
+                        readJson(rows.getString("delivery_methods"), DELIVERIES),
+                        enumValue(rows, "acceptance_mode", TradeTerms.Acceptance.class));
         var details =
                 new ProductDetails(
                         rows.getString("title"),
@@ -248,6 +252,7 @@ public class JdbcProductStore implements ProductStore {
                 .addValue("price", terms.unitPrice())
                 .addValue("afterSale", enumName(terms.afterSale()))
                 .addValue("confirmation", enumName(terms.confirmation()))
+                .addValue("acceptance", terms.acceptance().name())
                 .addValue("payments", writeJson(terms.payments()))
                 .addValue("deliveries", writeJson(terms.deliveries()));
     }

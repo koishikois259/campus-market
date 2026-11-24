@@ -74,23 +74,28 @@ public final class MarketOrder {
     }
 
     public static MarketOrder reserved(Identity identity, OrderSnapshot snapshot) {
-        return new MarketOrder(
-                identity,
-                snapshot,
-                new Progress(
-                        Status.AWAITING_SELLER,
-                        null,
-                        null,
-                        null,
-                        null,
-                        null,
-                        null,
-                        null,
-                        null,
-                        null,
-                        false,
-                        null,
-                        false));
+        var order =
+                new MarketOrder(
+                        identity,
+                        snapshot,
+                        new Progress(
+                                Status.AWAITING_SELLER,
+                                null,
+                                null,
+                                null,
+                                null,
+                                null,
+                                null,
+                                null,
+                                null,
+                                null,
+                                false,
+                                null,
+                                false));
+        if (snapshot.terms().acceptance() == TradeTerms.Acceptance.SKIPPED) {
+            order.beginAcceptedTrade(identity.reservedAt());
+        }
+        return order;
     }
 
     public void accept(Instant now) {
@@ -104,6 +109,10 @@ public final class MarketOrder {
         if (expireAcceptance(now)) {
             return;
         }
+        beginAcceptedTrade(now);
+    }
+
+    private void beginAcceptedTrade(Instant now) {
         acceptedAt = now;
         if (snapshot.terms().confirmation() == TradeTerms.Confirmation.REQUIRED) {
             status = Status.NEGOTIATING;
@@ -123,7 +132,8 @@ public final class MarketOrder {
     }
 
     public boolean expireAcceptance(Instant now) {
-        if (status != Status.AWAITING_SELLER || now.isBefore(acceptanceDeadline())) {
+        Instant deadline = acceptanceDeadline();
+        if (status != Status.AWAITING_SELLER || deadline == null || now.isBefore(deadline)) {
             return false;
         }
         cancel(now, "SELLER_TIMEOUT");
@@ -368,7 +378,9 @@ public final class MarketOrder {
     }
 
     public Instant acceptanceDeadline() {
-        return identity.reservedAt().plus(Duration.ofHours(24));
+        return snapshot.terms().acceptance() == TradeTerms.Acceptance.SKIPPED
+                ? null
+                : identity.reservedAt().plus(Duration.ofHours(24));
     }
 
     public Instant paymentDeadline() {

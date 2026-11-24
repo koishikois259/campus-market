@@ -98,6 +98,7 @@ export async function productPage(context, id) {
     const { details } = product;
     const terms = details.terms;
     const own = product.sellerId === context.viewer.accountId;
+    const autoAccept = terms.acceptance === "SKIPPED";
     const available = product.status === "PUBLISHED" && details.availableQuantity > 0;
     context.show(`
         <a class="back muted" href="#market">商品广场 / 商品详情</a>
@@ -117,8 +118,10 @@ export async function productPage(context, id) {
                     <h2>${terms.confirmation === "REQUIRED" ? "包含确认阶段" : "不包含确认阶段"}</h2>
                     <p class="muted">${terms.confirmation === "REQUIRED" ? "卖方接受后，双方协商并确认交易方案。"
                         : "从卖方支持的途径中选择本次交易方案。"}</p>
+                    ${autoAccept ? '<span class="tag">无需卖方接受</span>' : ""}
                 </div>
-                ${own || !available ? `<p class="note">${own ? "这是你发布的商品。" : "该商品当前无法预约。"}</p>`
+                ${own || !available ? `<p class="note">${product.status === "PENDING_REVIEW"
+                    ? "商品正在等待管理员审核。" : own ? "这是你发布的商品。" : "该商品当前无法预约。"}</p>`
                     : reservationForm(product)}
             </div>
         </div>
@@ -135,6 +138,7 @@ export async function productPage(context, id) {
 
 function reservationForm(product) {
     const options = product.options;
+    const autoAccept = product.details.terms.acceptance === "SKIPPED";
     return `<form class="stack" id="reservation">
         ${options.length ? `<fieldset class="options"><legend>付款与交付方式</legend>
             ${options.map((option, index) => `<label class="choice">
@@ -142,7 +146,7 @@ function reservationForm(product) {
                 ${optionText(option)}</label>`).join("")}
         </fieldset>` : ""}
         <div class="between rule">
-            <label for="quantity">预约数量</label>
+            <label for="quantity">${autoAccept ? "购买数量" : "预约数量"}</label>
             <div class="controls quantity">
                 <button type="button" class="button" data-delta="-1" aria-label="减少预约数量">−</button>
                 <input type="number" id="quantity" name="quantity" min="1" step="1"
@@ -150,11 +154,15 @@ function reservationForm(product) {
                 <button type="button" class="button" data-delta="1" aria-label="增加预约数量">+</button>
             </div>
         </div>
-        <div class="between"><span>预约金额</span><output class="price total" for="quantity">${yuan(product.details.terms.unitPrice)}</output></div>
-        <button class="button primary full" type="submit">提交预约</button>
-        <p class="muted">预约成功后等待卖方接受。</p>
+        <div class="between"><span>${autoAccept ? "订单金额" : "预约金额"}</span><output class="price total" for="quantity">${yuan(product.details.terms.unitPrice)}</output></div>
+        <button class="button primary full" type="submit">${autoAccept ? "立即下单" : "提交预约"}</button>
+        <p class="muted">${autoAccept ? directOrderHint(product.details.terms.type) : "预约成功后等待卖方接受。"}</p>
         <p class="error" role="alert"></p>
     </form>`;
+}
+
+function directOrderHint(type) {
+    return type === "GIFT" ? "下单后直接进入交付。" : "下单后直接进入所选付款方式。";
 }
 
 function bindReservation(form, context, product) {
@@ -184,7 +192,8 @@ function bindReservation(form, context, product) {
             option: product.options[Number(fields.get("option"))] ?? null
         });
         if (!form.isConnected) return;
-        context.announce("预约成功，等待卖方接受。");
+        context.announce(product.details.terms.acceptance === "SKIPPED"
+            ? "下单成功。" : "预约成功，等待卖方接受。");
         location.hash = "#order/" + result.order.id;
     });
 }

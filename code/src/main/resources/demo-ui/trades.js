@@ -45,18 +45,20 @@ export async function orderPage(context, id) {
 
 function showOrder(context, detail) {
     const { order, snapshot } = detail;
+    const autoAccept = snapshot.terms.acceptance === "SKIPPED";
     context.show(`
         <a class="back" href="#orders">← 返回我的交易</a>
         <div class="title-row">
             <div class="controls"><h1>订单详情</h1><span class="tag">${statuses[order.status]}</span></div>
             <span class="muted order-ref">订单 ${escape(order.id.slice(0, 8))} ·
-                ${snapshot.terms.confirmation === "REQUIRED" ? "包含确认阶段" : "不包含确认阶段"}</span>
+                ${autoAccept ? "无需卖方接受" : snapshot.terms.confirmation === "REQUIRED"
+                    ? "包含确认阶段" : "不包含确认阶段"}</span>
         </div>
-        ${timeline(order.status)}
+        ${timeline(order.status, autoAccept)}
         <div class="order-layout">
             <div class="stack">
                 <section class="panel stack">
-                    <h2>预约商品 · 下单快照</h2>
+                    <h2>下单快照</h2>
                     <div class="snapshot">
                         ${artwork(snapshot.title)}
                         <div class="stack tight"><h3>${escape(snapshot.title)}</h3>
@@ -71,7 +73,7 @@ function showOrder(context, detail) {
                     <div class="between"><span>买方 周同学${order.buyer ? "（我）" : ""}</span>
                         <span>卖方 林同学${order.buyer ? "" : "（我）"}</span></div>
                 </section>
-                ${history(detail.events)}
+                ${history(detail.events, autoAccept)}
             </div>
             <aside class="stack">
                 ${nextActions(detail)}
@@ -81,20 +83,21 @@ function showOrder(context, detail) {
     `, view => bindActions(view, context, order.id));
 }
 
-function timeline(status) {
+function timeline(status, autoAccept) {
     if (status === "CANCELLED") return "";
     const current = ["AWAITING_SELLER", "NEGOTIATING"].includes(status) ? 0
         : status === "COMPLETED" ? 2 : 1;
-    return `<ol class="panel timeline" aria-label="交易进度">${["预约与卖方接受", "付款与交付", "收货与结算"]
+    return `<ol class="panel timeline" aria-label="交易进度">${[autoAccept ? "下单" : "预约与卖方接受", "付款与交付", "收货与结算"]
         .map((label, index) => `<li ${index === current ? 'aria-current="step"' : ""}>${index + 1} ${label}</li>`).join("")}</ol>`;
 }
 
-function history(entries) {
+function history(entries, autoAccept) {
     return `<section class="panel stack">
         <h2>处理记录</h2>
         ${entries.length ? `<ul class="log-list">${entries.map(entry => `<li>
             <time datetime="${escape(entry.at)}">${date(entry.at)}</time>
-            ${escape(events[entry.action] ?? entry.action)} · <small>${eventResults[entry.result]}</small>
+            ${escape(autoAccept && entry.action === "ORDER_RESERVED" ? "买方直接下单"
+                : events[entry.action] ?? entry.action)} · <small>${eventResults[entry.result]}</small>
         </li>`).join("")}</ul>` : '<p class="muted">暂无处理记录。</p>'}
     </section>`;
 }
@@ -161,8 +164,13 @@ function handover(detail) {
     }
     if (!order.buyer && meetup && !progress.handedOverAt) actions.push(["HAND_OVER", "登记见面交件"]);
     if (order.buyer && !progress.receivedAt && progress.handedOverAt) actions.push(["RECEIVE", "确认收货"]);
-    return panel("付款与交付", `
+    const offline = detail.paymentMethod === "IN_PERSON";
+    const gift = detail.snapshot.terms.type === "GIFT";
+    const heading = offline ? "线下付款" : gift ? "赠送交付" : "付款与交付";
+    return panel(heading, `
         <p class="note">${optionText({ payment: detail.paymentMethod, delivery: detail.deliveryMethod })}</p>
+        ${offline ? `<p class="price money">${yuan(order.total)}</p>
+            <p class="muted">${progress.paidAt ? "卖方已确认收款。" : "请按约定线下付款，收款由卖方确认。"}</p>` : ""}
         <p>交件 · ${progress.handedOverAt ? "已登记" : "待交件"}</p>
         <p>收货 · ${progress.receivedAt ? "已确认" : "待买方确认"}</p>
         ${actions.length ? stepForm(actions) : '<p class="muted">等待对方操作。</p>'}`);

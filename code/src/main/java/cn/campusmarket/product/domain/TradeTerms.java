@@ -14,7 +14,8 @@ public record TradeTerms(
         AfterSale afterSale,
         Confirmation confirmation,
         Set<Payment> payments,
-        Set<Delivery> deliveries) {
+        Set<Delivery> deliveries,
+        Acceptance acceptance) {
 
     private static final BigDecimal MAX_PRICE = new BigDecimal("9999999999.99");
 
@@ -22,6 +23,22 @@ public record TradeTerms(
         unitPrice = checkedPrice(unitPrice);
         payments = payments == null ? Set.of() : Set.copyOf(payments);
         deliveries = deliveries == null ? Set.of() : Set.copyOf(deliveries);
+        // Persisted order snapshots created before V12 have no acceptance field.
+        acceptance = acceptance == null ? Acceptance.REQUIRED : acceptance;
+        if (acceptance == Acceptance.SKIPPED && confirmation != Confirmation.SKIPPED) {
+            throw new IllegalArgumentException(
+                    "Skipping acceptance requires skipping confirmation");
+        }
+    }
+
+    public TradeTerms(
+            Type type,
+            BigDecimal unitPrice,
+            AfterSale afterSale,
+            Confirmation confirmation,
+            Set<Payment> payments,
+            Set<Delivery> deliveries) {
+        this(type, unitPrice, afterSale, confirmation, payments, deliveries, Acceptance.REQUIRED);
     }
 
     public static TradeTerms empty() {
@@ -122,6 +139,11 @@ public record TradeTerms(
     }
 
     public enum Confirmation {
+        REQUIRED,
+        SKIPPED
+    }
+
+    public enum Acceptance {
         REQUIRED,
         SKIPPED
     }

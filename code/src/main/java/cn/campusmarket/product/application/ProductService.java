@@ -52,6 +52,18 @@ public class ProductService {
         return draft;
     }
 
+    /** Validates a complete listing and places it in the administrator's review queue. */
+    @Transactional
+    @Audited(value = Action.PRODUCT_SUBMITTED_FOR_REVIEW, subject = Subject.PRODUCT)
+    public Product submitNewListing(long actorId, ProductDetails details) {
+        requireSeller(actorId, actorId);
+        restrictions.requireAccountUnrestricted(actorId);
+        var product = Product.draft(UUID.randomUUID(), actorId, details);
+        product.submitForReview(product.version());
+        products.insert(product);
+        return product;
+    }
+
     @Transactional
     @Audited(value = Action.PRODUCT_REVISED, subject = Subject.PRODUCT)
     public Product revise(long actorId, UUID productId, long version, ProductDetails details) {

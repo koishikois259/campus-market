@@ -9,7 +9,12 @@ import org.springframework.web.bind.annotation.ExceptionHandler;
 import org.springframework.web.bind.annotation.RestControllerAdvice;
 
 @Profile("demo")
-@RestControllerAdvice(assignableTypes = {DemoCatalogController.class, DemoTradeController.class})
+@RestControllerAdvice(
+        assignableTypes = {
+            DemoCatalogController.class,
+            DemoTradeController.class,
+            DemoListingController.class
+        })
 public class DemoErrors {
     @ExceptionHandler(SecurityException.class)
     ProblemDetail forbidden() {
