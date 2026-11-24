@@ -58,6 +58,7 @@ import java.util.concurrent.Executors;
 import java.util.concurrent.Future;
 import java.util.concurrent.TimeUnit;
 import java.util.concurrent.atomic.AtomicReference;
+import java.util.function.IntFunction;
 import org.junit.jupiter.api.AfterEach;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
@@ -1249,6 +1250,283 @@ class TradeFlowTest {
         assertEquals(Status.AWAITING_SELLER, afterSale().forOrder(buyer, order).get(0).status());
         clock.advance(Duration.ofDays(180));
         assertEquals(List.of(failure), audit.search(admin, denied));
+    }
+
+    @Test
+    void concurrentReservationReplaysCreateOneOrderAndDeductStockOnce() throws Exception {
+        var item = publish(3, false, TradeTerms.Confirmation.SKIPPED);
+        var request = request(item, online(TradeTerms.Delivery.MEETUP), 2);
+
+        var ids = concurrently(24, index -> reservations().reserve(buyer, request).identity().id());
+
+        assertEquals(1, Set.copyOf(ids).size());
+        assertEquals(1, orders().history(buyer, 20, 0).size());
+        assertEquals(1, stock(item).details().availableQuantity());
+        assertEquals(1, stock(item).activeTradeCount());
+    }
+
+    @Test
+    void concurrentReuseOfRequestIdForDifferentProductsCreatesOnlyOneOrder() throws Exception {
+        var first = publish(1, false, TradeTerms.Confirmation.SKIPPED);
+        var second = publish(1, false, TradeTerms.Confirmation.SKIPPED);
+        var selection = online(TradeTerms.Delivery.MEETUP);
+        var request = request(first, selection, 1);
+        var conflicting =
+                new ReservationService.Request(
+                        request.requestId(),
+                        second.id(),
+                        second.version(),
+                        request.price(),
+                        request.quantity(),
+                        selection);
+
+        var results =
+                concurrently(
+                        2,
+                        index -> {
+                            try {
+                                reservations().reserve(buyer, index == 0 ? request : conflicting);
+                                return true;
+                            } catch (IllegalArgumentException duplicate) {
+                                assertEquals(
+                                        "Request ID already belongs to a different reservation",
+                                        duplicate.getMessage());
+                                return false;
+                            }
+                        });
+
+        assertEquals(1, results.stream().filter(Boolean::booleanValue).count());
+        assertEquals(1, orders().history(buyer, 20, 0).size());
+        assertEquals(
+                1,
+                stock(first).details().availableQuantity()
+                        + stock(second).details().availableQuantity());
+        assertEquals(1, stock(first).activeTradeCount() + stock(second).activeTradeCount());
+    }
+
+    @Test
+    void concurrentAcceptAndRejectPreserveOneSellerDecision() throws Exception {
+        var item = publish(1, false, TradeTerms.Confirmation.SKIPPED);
+        var request = request(item, online(TradeTerms.Delivery.MEETUP), 1);
+        var id = reservations().reserve(buyer, request).identity().id();
+
+        var results =
+                concurrently(
+                        2,
+                        index -> {
+                            try {
+                                if (index == 0) {
+                                    orders().accept(seller, id);
+                                } else {
+                                    orders().reject(seller, id);
+                                }
+                                return true;
+                            } catch (IllegalStateException alreadyHandled) {
+                                return false;
+                            }
+                        });
+
+        assertEquals(1, results.stream().filter(Boolean::booleanValue).count());
+        var accepted = results.get(0);
+        assertEquals(
+                accepted ? MarketOrder.Status.AWAITING_PAYMENT : MarketOrder.Status.CANCELLED,
+                orders().find(buyer, id).status());
+        assertEquals(accepted ? 0 : 1, stock(item).details().availableQuantity());
+        assertEquals(accepted ? 1 : 0, stock(item).activeTradeCount());
+    }
+
+    @Test
+    void concurrentPaymentReceiptAndSettlementRetriesEachApplyOnce() throws Exception {
+        var item = publish(1, false, TradeTerms.Confirmation.SKIPPED);
+        var id = reserveAndAccept(item, online(TradeTerms.Delivery.MEETUP));
+
+        var captures =
+                concurrently(
+                        20,
+                        index -> {
+                            var payment = payments().beginOnline(buyer, id).orElseThrow();
+                            return payments()
+                                    .applySimulatedResult(id, payment.amount(), true)
+                                    .capture();
+                        });
+        assertEquals(Set.of(PaymentRecord.Capture.SUCCEEDED), Set.copyOf(captures));
+        assertEquals(1, effects(id, "CAPTURE"));
+
+        var completions = concurrently(12, index -> orders().confirmReceipt(buyer, id).status());
+        assertEquals(Set.of(MarketOrder.Status.COMPLETED), Set.copyOf(completions));
+        assertEquals(0, stock(item).activeTradeCount());
+
+        var settlements =
+                concurrently(20, index -> payments().processPending(id).orElseThrow().settlement());
+        assertEquals(Set.of(PaymentRecord.Work.SUCCEEDED), Set.copyOf(settlements));
+        assertEquals(1, effects(id, "SETTLE"));
+        assertEquals(0, effects(id, "REFUND"));
+    }
+
+    @Test
+    void concurrentSettlementAndRepeatedPartialRefundKeepTheSameNetAmount() throws Exception {
+        var item = publish(3, false, TradeTerms.Confirmation.SKIPPED);
+        var id = completedOnline(item, 3);
+        var claim = acceptedReturn(id, 1);
+
+        var outcomes =
+                concurrently(
+                        16,
+                        index ->
+                                index % 2 == 0
+                                        ? payments()
+                                                .processPending(id)
+                                                .orElseThrow()
+                                                .settlement()
+                                                .name()
+                                        : afterSale()
+                                                .processSimulatedRefund(id, claim)
+                                                .status()
+                                                .name());
+        assertTrue(outcomes.contains(PaymentRecord.Work.SUCCEEDED.name()));
+
+        if (afterSale().forOrder(buyer, id).get(0).status() == Status.REFUNDING) {
+            concurrently(
+                    12,
+                    index -> afterSale().confirmSimulatedSellerFunds(seller, id, claim).status());
+        }
+        var refunds =
+                concurrently(16, index -> afterSale().processSimulatedRefund(id, claim).status());
+        assertEquals(Set.of(Status.REFUNDED), Set.copyOf(refunds));
+        assertEquals(1, effects(id, "SETTLE"));
+        assertEquals(1, returnEffects(id, "REFUND"));
+        assertEquals(1, countActions(id, claim, AfterSaleStore.Action.REFUNDED_ONLINE));
+        assertEquals(
+                new BigDecimal("10.00"),
+                app.getBean(SimulatedReturnFundsChannel.class).totalRefunded(id));
+        assertNetSettlement(id);
+    }
+
+    private void assertNetSettlement(UUID order) {
+        var settled =
+                sql.queryForObject(
+                        """
+                SELECT amount FROM simulated_fund_effect WHERE order_id = ? AND operation = 'SETTLE'
+                """,
+                        BigDecimal.class,
+                        order.toString());
+        var returned =
+                sql.queryForObject(
+                        """
+                SELECT COALESCE(SUM(amount), 0.00) FROM simulated_return_fund_effect
+                WHERE order_id = ? AND operation = 'SELLER_RETURN'
+                """,
+                        BigDecimal.class,
+                        order.toString());
+        assertEquals(new BigDecimal("20.00"), settled.subtract(returned));
+        assertTrue(returnEffects(order, "SELLER_RETURN") <= 1);
+    }
+
+    @Test
+    void concurrentModerationAndReservationRespectTheProductLock() throws Exception {
+        var item = publish(2, false, TradeTerms.Confirmation.SKIPPED);
+        var moderation = app.getBean(ModerationService.class);
+        var report =
+                moderation.submit(
+                        buyer,
+                        new Report.Submission(
+                                new Report.Target(Report.TargetType.PRODUCT, item.id()),
+                                Report.Category.DESCRIPTION_MISMATCH,
+                                "Edition differs",
+                                List.of()));
+        var selection = online(TradeTerms.Delivery.MEETUP);
+        var request = request(item, selection, 1);
+
+        var outcomes =
+                concurrently(
+                        2,
+                        index -> {
+                            if (index == 0) {
+                                moderation.review(
+                                        admin,
+                                        report.id(),
+                                        Report.Decision.RESTRICT_PRODUCT,
+                                        "Edition confirmed");
+                                return true;
+                            }
+                            try {
+                                reservations().reserve(buyer, request);
+                                return true;
+                            } catch (IllegalStateException restricted) {
+                                assertEquals(
+                                        "New reservations are restricted for this product",
+                                        restricted.getMessage());
+                                return false;
+                            }
+                        });
+
+        var reserved = outcomes.get(1);
+        assertEquals(reserved ? 1 : 2, stock(item).details().availableQuantity());
+        assertEquals(reserved ? 1 : 0, orders().history(buyer, 20, 0).size());
+        assertThrows(
+                IllegalStateException.class,
+                () -> reservations().reserve(buyer, request(stock(item), selection, 1)));
+        assertEquals(
+                Report.Decision.RESTRICT_PRODUCT,
+                moderation.myReports(buyer, 10, 0).get(0).review().decision());
+    }
+
+    @Test
+    void concurrentOverdueWorkersWriteOneReminder() throws Exception {
+        var item = publish(1, false, TradeTerms.Confirmation.SKIPPED);
+        var id = completedOffline(item, 1);
+        var claim = afterSale().submit(buyer, id, UUID.randomUUID(), 1, "Wrong edition");
+        clock.advance(Duration.ofHours(48));
+
+        var reminders =
+                concurrently(12, index -> afterSale().remindOverdueReply(id, claim.claim().id()));
+
+        assertEquals(1, reminders.stream().filter(Boolean::booleanValue).count());
+        var query =
+                new AuditQuery(
+                        null,
+                        null,
+                        null,
+                        OperationLog.Action.AFTER_SALE_OVERDUE_REMINDER,
+                        id,
+                        20,
+                        0);
+        var entries = app.getBean(AuditQueryService.class).search(seller, query);
+        assertEquals(1, entries.size());
+        assertNull(entries.get(0).actorId());
+        assertEquals(Status.AWAITING_SELLER, afterSale().forOrder(buyer, id).get(0).status());
+    }
+
+    private static <T> List<T> concurrently(int workers, IntFunction<T> action) throws Exception {
+        var ready = new CountDownLatch(workers);
+        var start = new CountDownLatch(1);
+        var pool = Executors.newFixedThreadPool(workers);
+        try {
+            var pending = new ArrayList<Future<T>>(workers);
+            for (int index = 0; index < workers; index++) {
+                int worker = index;
+                pending.add(
+                        pool.submit(
+                                () -> {
+                                    ready.countDown();
+                                    start.await();
+                                    return action.apply(worker);
+                                }));
+            }
+            assertTrue(
+                    ready.await(10, TimeUnit.SECONDS), "The workers did not reach the start gate");
+            long deadline = System.nanoTime() + TimeUnit.SECONDS.toNanos(20);
+            start.countDown();
+            var results = new ArrayList<T>(workers);
+            for (var result : pending) {
+                long remaining = Math.max(0, deadline - System.nanoTime());
+                results.add(result.get(remaining, TimeUnit.NANOSECONDS));
+            }
+            return results;
+        } finally {
+            pool.shutdownNow();
+            assertTrue(pool.awaitTermination(10, TimeUnit.SECONDS), "Workers did not stop");
+        }
     }
 
     private long account() {

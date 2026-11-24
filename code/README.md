@@ -86,6 +86,8 @@ Invoke-RestMethod http://127.0.0.1:8080/api/status
 
 用同样的测试库变量在 IntelliJ 运行 [TradeFlowTest](src/test/java/cn/campusmarket/persistence/TradeFlowTest.java)，可检验预约库存、订单状态、模拟付款和平台代交。Flyway V6—V9 依次新增预约与订单、取消记录、模拟资金和代交任务。模拟资金效果保存在执行用例时所连接数据库的 `simulated_fund_effect` 表中，测试只连接独立测试库。
 
+在命令行可用 `mvn -Dtest=TradeFlowTest test` 运行交易集成测试，含预约重放、状态竞争、重复付款与结算、部分退款与结算竞争、违规限制和超时提醒。测试让多个线程同时提交，并核对最终订单、库存、资金和日志。
+
 售后也通过 `TradeFlowTest` 验证。V10 增加 `after_sale_request`、`after_sale_activity` 和 `simulated_return_fund_effect`，分别保存申请、处理记录和模拟退款资金效果。测试通过应用服务推进售后，模拟退款批次可通过 `AfterSaleRefundWork.processPending(...)` 显式执行。
 
 平台管理通过同一组测试验证。V11 增加举报、限期账号限制和操作日志。举报、统计和日志查询的入口分别为 `ModerationService`、`TradeStatisticsService`、`AuditQueryService`。
