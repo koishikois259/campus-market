@@ -70,8 +70,8 @@ function showOrder(context, detail) {
                 </section>
                 <section class="panel stack">
                     <h2>交易双方</h2>
-                    <div class="between"><span>买方 周同学${order.buyer ? "（我）" : ""}</span>
-                        <span>卖方 林同学${order.buyer ? "" : "（我）"}</span></div>
+                    <div class="between"><span>买方 ${escape(order.buyerLabel || "周同学")}${order.buyer ? "（我）" : ""}</span>
+                        <span>卖方 ${escape(order.sellerLabel || "林同学")}${order.buyer ? "" : "（我）"}</span></div>
                 </section>
                 ${history(detail.events, autoAccept)}
             </div>

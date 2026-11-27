@@ -94,17 +94,27 @@ export async function reviewPage(context) {
                 <h2><a href="#product/${escape(product.id)}">${escape(product.title)} →</a></h2>
                 <p class="muted">${yuan(product.unitPrice)} · 库存 ${product.availableQuantity} 件</p>
                 <form class="stack tight" data-id="${escape(product.id)}" data-version="${product.version}">
-                    <button class="button primary" type="submit">审核通过</button>
+                    <input type="text" name="reason" maxlength="500" placeholder="驳回原因（驳回时填写）">
+                    <div class="controls">
+                        <button class="button primary" type="submit" value="APPROVED">审核通过</button>
+                        <button class="button" type="submit" value="REJECTED">驳回草稿</button>
+                    </div>
                     <p class="error" role="alert"></p>
                 </form>
             </article>`).join("")}</div>`
             : '<p class="empty">暂无待审核商品。</p>'}
     `, view => {
-        view.querySelectorAll("form[data-id]").forEach(form => submit(form, async () => {
+        view.querySelectorAll("form[data-id]").forEach(form => submit(form, async (fields, button) => {
+            const outcome = button?.value || "APPROVED";
+            const reason = (fields.get("reason") || "").trim();
+            if (outcome === "REJECTED" && !reason) {
+                throw new Error("驳回商品时请填写原因。");
+            }
+            const decision = outcome === "APPROVED" ? { outcome } : { outcome, reason };
             await api.reviewListing(form.dataset.id, {
-                version: Number(form.dataset.version), decision: { outcome: "APPROVED" }
+                version: Number(form.dataset.version), decision
             });
-            context.announce("审核通过，商品已发布。");
+            context.announce(outcome === "APPROVED" ? "审核通过，商品已发布。" : "已驳回为草稿。");
             context.refresh();
         }));
     });

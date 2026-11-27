@@ -285,6 +285,9 @@ public final class MarketOrder {
         if (receivedAt != null || handedOverAt != null || deliveryException != null) {
             throw new IllegalStateException("Cannot report a new delivery exception");
         }
+        if (sellerCannotSupplyGoods && hasGoodsWithCourier()) {
+            throw new IllegalStateException("Goods are already with the courier");
+        }
         deliveryException = reason;
         sellerStockUnavailable = sellerCannotSupplyGoods;
     }

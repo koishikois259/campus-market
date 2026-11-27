@@ -107,3 +107,15 @@ Invoke-RestMethod http://127.0.0.1:8080/api/status
 3. 选择线上付款时直接显示模拟付款，付款时限从下单起计算。选择线下付款时直接显示付款说明与见面交付。赠送直接进入交付。
 
 V12 为现有商品补上「需要卖方接受」的默认值。较早的订单快照也按需要卖方接受读取。
+
+## Windows 桌面演示应用（`.exe`）
+
+本版本（`lab3-implementation v1`）已构建免配置可独立运行的 Windows 桌面演示应用，位于仓库根目录下 `app/CampusMarket/CampusMarket.exe`。
+
+- **使用范围**：仅用于本地功能演示，内置嵌入式 H2 本地数据库与模拟支付，**不接入真实邮箱服务或外部支付接口**。
+- **直接启动**：双击 `app/CampusMarket/CampusMarket.exe` 即可打开桌面控制窗口并自动拉起独立应用界面，右上角可切换周同学（买方）、林同学（卖方）和审核员（管理员）。数据保存在 `%LOCALAPPDATA%\CampusMarketDemo\`，可在控制窗口点击「重置演示数据」一键恢复默认样例。
+- **重新打包**：在 `code/` 目录执行 `scripts/build-windows-app.ps1`（需 JDK 17 与 Maven）：
+
+```powershell
+powershell -ExecutionPolicy Bypass -File scripts/build-windows-app.ps1
+```

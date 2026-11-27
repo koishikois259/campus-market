@@ -60,7 +60,7 @@ public class DemoTradeController {
             HttpSession session, @RequestParam(defaultValue = "0") int offset) {
         long actor = actor(session);
         return orders.history(actor, 24, offset).stream()
-                .map(order -> OrderSummary.of(actor, order))
+                .map(order -> summaryOf(actor, order))
                 .toList();
     }
 
@@ -158,7 +158,7 @@ public class DemoTradeController {
         UUID id = order.identity().id();
         var filter = new AuditQuery(null, null, null, null, id, 30, 0);
         return new OrderView(
-                OrderSummary.of(actor, order),
+                summaryOf(actor, order),
                 order.snapshot(),
                 order.progress(),
                 order.paymentMethod(),
@@ -168,6 +168,12 @@ public class DemoTradeController {
                 orders.cancellation(actor, id).orElse(null),
                 paymentRecords.find(id).orElse(null),
                 audit.search(actor, filter));
+    }
+
+    private OrderSummary summaryOf(long actor, MarketOrder order) {
+        var id = order.identity();
+        return OrderSummary.of(
+                actor, order, shop.labelFor(id.buyerId()), shop.labelFor(id.sellerId()));
     }
 
     public enum Step {
@@ -212,8 +218,11 @@ public class DemoTradeController {
             BigDecimal total,
             MarketOrder.Status status,
             boolean buyer,
+            String buyerLabel,
+            String sellerLabel,
             Instant reservedAt) {
-        static OrderSummary of(long actor, MarketOrder order) {
+        static OrderSummary of(
+                long actor, MarketOrder order, String buyerLabel, String sellerLabel) {
             var id = order.identity();
             var snapshot = order.snapshot();
             return new OrderSummary(
@@ -224,6 +233,8 @@ public class DemoTradeController {
                     snapshot.total(),
                     order.status(),
                     actor == id.buyerId(),
+                    buyerLabel,
+                    sellerLabel,
                     id.reservedAt());
         }
     }

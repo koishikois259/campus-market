@@ -21,8 +21,8 @@ public record TradeTerms(
 
     public TradeTerms {
         unitPrice = checkedPrice(unitPrice);
-        payments = payments == null ? Set.of() : Set.copyOf(payments);
-        deliveries = deliveries == null ? Set.of() : Set.copyOf(deliveries);
+        payments = copySet(payments, "Payment");
+        deliveries = copySet(deliveries, "Delivery");
         // Persisted order snapshots created before V12 have no acceptance field.
         acceptance = acceptance == null ? Acceptance.REQUIRED : acceptance;
         if (acceptance == Acceptance.SKIPPED && confirmation != Confirmation.SKIPPED) {
@@ -39,6 +39,18 @@ public record TradeTerms(
             Set<Payment> payments,
             Set<Delivery> deliveries) {
         this(type, unitPrice, afterSale, confirmation, payments, deliveries, Acceptance.REQUIRED);
+    }
+
+    private static <T> Set<T> copySet(Set<T> values, String field) {
+        if (values == null) {
+            return Set.of();
+        }
+        for (T item : values) {
+            if (item == null) {
+                throw new IllegalArgumentException(field + " options cannot contain null");
+            }
+        }
+        return Set.copyOf(values);
     }
 
     public static TradeTerms empty() {

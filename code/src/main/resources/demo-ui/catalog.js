@@ -98,14 +98,16 @@ export async function productPage(context, id) {
     const { details } = product;
     const terms = details.terms;
     const own = product.sellerId === context.viewer.accountId;
+    const isAdmin = context.viewer.persona === "ADMIN";
     const autoAccept = terms.acceptance === "SKIPPED";
     const available = product.status === "PUBLISHED" && details.availableQuantity > 0;
+    const sellerLabel = product.sellerLabel || "林同学";
     context.show(`
         <a class="back muted" href="#market">商品广场 / 商品详情</a>
         <div class="panel detail-layout">
             <div class="stack">
                 ${artwork(details.title, true)}
-                <h2>发布者 林同学</h2>
+                <h2>发布者 ${escape(sellerLabel)}</h2>
             </div>
             <div class="stack">
                 <h1>${escape(details.title)}</h1>
@@ -120,8 +122,9 @@ export async function productPage(context, id) {
                         : "从卖方支持的途径中选择本次交易方案。"}</p>
                     ${autoAccept ? '<span class="tag">无需卖方接受</span>' : ""}
                 </div>
-                ${own || !available ? `<p class="note">${product.status === "PENDING_REVIEW"
-                    ? "商品正在等待管理员审核。" : own ? "这是你发布的商品。" : "该商品当前无法预约。"}</p>`
+                ${own || isAdmin || !available ? `<p class="note">${product.status === "PENDING_REVIEW"
+                    ? "商品正在等待管理员审核。" : own ? "这是你发布的商品。"
+                    : isAdmin ? "管理员身份用于审核商品，请切换为买方体验预约下单。" : "该商品当前无法预约。"}</p>`
                     : reservationForm(product)}
             </div>
         </div>

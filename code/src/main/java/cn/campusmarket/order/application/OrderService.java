@@ -139,7 +139,14 @@ public class OrderService {
             throw new SecurityException("Only the other participant may answer");
         }
         if (request.decision() != CancellationRequest.Decision.PENDING) {
-            return order;
+            var expected =
+                    agree
+                            ? CancellationRequest.Decision.APPROVED
+                            : CancellationRequest.Decision.REJECTED;
+            if (request.decision() == expected) {
+                return order;
+            }
+            throw new IllegalStateException("Cancellation request is already closed");
         }
         var before = order.status();
         Instant now = clock.instant();

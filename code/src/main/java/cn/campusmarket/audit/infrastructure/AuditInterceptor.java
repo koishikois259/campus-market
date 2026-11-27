@@ -125,17 +125,8 @@ final class AuditInterceptor implements MethodInterceptor {
         return switch (call.audit().value()) {
             case FUNDS_PROCESSED, FUNDS_RETRIED -> new Outcome(Result.NO_CHANGE, null);
             case PAYMENT_STARTED -> new Outcome(Result.REJECTED, "The payment deadline passed");
-            case CANCELLATION_ANSWERED ->
-                    new Outcome(
-                            Boolean.TRUE.equals(call.arguments()[3])
-                                    ? Result.SUCCEEDED
-                                    : Result.REJECTED,
-                            null);
-            case ORDER_ACCEPTED ->
-                    value instanceof MarketOrder order
-                                    && order.status() == MarketOrder.Status.CANCELLED
-                            ? new Outcome(Result.REJECTED, order.progress().closedReason())
-                            : new Outcome(Result.SUCCEEDED, null);
+            case CANCELLATION_ANSWERED -> cancellationOutcome(call, value);
+            case ORDER_ACCEPTED -> acceptanceOutcome(value);
             case ORDER_EXPIRED -> new Outcome(Result.SUCCEEDED, "The order deadline passed");
             case ORDER_REJECTED -> new Outcome(Result.REJECTED, "The seller declined the order");
             case AFTER_SALE_OVERDUE_REMINDER ->
@@ -143,6 +134,24 @@ final class AuditInterceptor implements MethodInterceptor {
             case PRODUCT_REVIEWED -> reviewOutcome((ReviewDecision) call.arguments()[3]);
             default -> new Outcome(Result.SUCCEEDED, call.reason());
         };
+    }
+
+    private static Outcome acceptanceOutcome(Object value) {
+        return value instanceof MarketOrder order && order.status() == MarketOrder.Status.CANCELLED
+                ? new Outcome(Result.REJECTED, order.progress().closedReason())
+                : new Outcome(Result.SUCCEEDED, null);
+    }
+
+    private static Outcome cancellationOutcome(AuditedCall call, Object value) {
+        if (value instanceof MarketOrder order
+                && order.status() == MarketOrder.Status.CANCELLED
+                && ("SELLER_TIMEOUT".equals(order.progress().closedReason())
+                        || "PAYMENT_TIMEOUT".equals(order.progress().closedReason()))) {
+            return new Outcome(Result.REJECTED, order.progress().closedReason());
+        }
+        return new Outcome(
+                Boolean.TRUE.equals(call.arguments()[3]) ? Result.SUCCEEDED : Result.REJECTED,
+                null);
     }
 
     private static Outcome reviewOutcome(ReviewDecision decision) {

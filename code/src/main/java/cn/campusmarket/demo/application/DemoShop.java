@@ -9,6 +9,7 @@ import cn.campusmarket.user.application.UserAccountStore;
 import java.math.BigDecimal;
 import java.util.List;
 import java.util.Set;
+import org.springframework.beans.factory.annotation.Value;
 import org.springframework.boot.ApplicationArguments;
 import org.springframework.boot.ApplicationRunner;
 import org.springframework.context.annotation.Profile;
@@ -40,20 +41,56 @@ public class DemoShop implements ApplicationRunner {
     private final JdbcTemplate jdbc;
     private final UserAccountStore accounts;
     private final ProductService products;
+    private final boolean requireMysqlSchema;
 
-    public DemoShop(JdbcTemplate jdbc, UserAccountStore accounts, ProductService products) {
+    public DemoShop(
+            JdbcTemplate jdbc,
+            UserAccountStore accounts,
+            ProductService products,
+            @Value("${campus.market.demo.require-mysql-schema:true}") boolean requireMysqlSchema) {
         this.jdbc = jdbc;
         this.accounts = accounts;
         this.products = products;
+        this.requireMysqlSchema = requireMysqlSchema;
     }
 
     @Override
     @Transactional
     public void run(ApplicationArguments args) {
-        if (!"campus_market_demo".equals(jdbc.queryForObject("SELECT DATABASE()", String.class))) {
+        if (requireMysqlSchema
+                && !"campus_market_demo"
+                        .equals(jdbc.queryForObject("SELECT DATABASE()", String.class))) {
             throw new IllegalStateException(
                     "The demo profile requires the campus_market_demo schema");
         }
+        ensureSeeded();
+    }
+
+    @Transactional
+    public void resetDesktopDemoData() {
+        if (requireMysqlSchema) {
+            throw new IllegalStateException("Reset is only available in desktop demo mode");
+        }
+        jdbc.update("DELETE FROM simulated_return_fund_effect");
+        jdbc.update("DELETE FROM after_sale_activity");
+        jdbc.update("DELETE FROM after_sale_request");
+        jdbc.update("DELETE FROM delivery_task");
+        jdbc.update("DELETE FROM delivery_issue");
+        jdbc.update("DELETE FROM simulated_fund_effect");
+        jdbc.update("DELETE FROM order_payment");
+        jdbc.update("DELETE FROM order_cancellation");
+        jdbc.update("DELETE FROM market_report");
+        jdbc.update("DELETE FROM market_order");
+        jdbc.update("DELETE FROM market_product_review");
+        jdbc.update("DELETE FROM market_product");
+        jdbc.update("DELETE FROM operation_log");
+        jdbc.update("DELETE FROM account_restriction");
+        jdbc.update("DELETE FROM market_user_role");
+        jdbc.update("DELETE FROM market_user");
+        ensureSeeded();
+    }
+
+    private void ensureSeeded() {
         long seller = accounts.findOrCreateVerifiedAccount(Persona.SELLER.email).id();
         accounts.findOrCreateVerifiedAccount(Persona.BUYER.email);
         long admin = accounts.findOrCreateVerifiedAccount(Persona.ADMIN.email).id();
@@ -82,6 +119,22 @@ public class DemoShop implements ApplicationRunner {
             throw new IllegalStateException("The demo account is unavailable");
         }
         return new Viewer(persona, persona.label, persona.role, id);
+    }
+
+    public String labelFor(long accountId) {
+        String email =
+                jdbc.query(
+                        "SELECT email FROM market_user WHERE id = ?",
+                        rows -> rows.next() ? rows.getString("email") : null,
+                        accountId);
+        if (email != null) {
+            for (Persona persona : Persona.values()) {
+                if (persona.email.equalsIgnoreCase(email)) {
+                    return persona.label;
+                }
+            }
+        }
+        return "用户#" + accountId;
     }
 
     private void seedListings(long seller, long admin) {

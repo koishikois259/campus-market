@@ -83,6 +83,7 @@ public class DemoCatalogController {
         return new ProductView(
                 product.id(),
                 product.sellerId(),
+                shop.labelFor(product.sellerId()),
                 product.version(),
                 product.status(),
                 product.details(),
@@ -110,6 +111,7 @@ public class DemoCatalogController {
     public record ProductView(
             UUID id,
             long sellerId,
+            String sellerLabel,
             long version,
             Product.Status status,
             ProductDetails details,
