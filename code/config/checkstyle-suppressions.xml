@@ -1,0 +1,8 @@
+<?xml version="1.0"?>
+<!DOCTYPE suppressions PUBLIC
+    "-//Checkstyle//DTD SuppressionFilter Configuration 1.2//EN"
+    "https://checkstyle.org/dtds/suppressions_1_2.dtd">
+<suppressions>
+    <!-- Require useful API documentation in review rather than boilerplate on every declaration. -->
+    <suppress checks="MissingJavadoc(Type|Method)"/>
+</suppressions>
